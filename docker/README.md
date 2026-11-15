@@ -23,22 +23,26 @@ notepad .env.docker
 ```
 Set (at minimum):
 - `CPK_INTELLIGENCE_API_KEY=` **(required)** — paste your key.
+- `OPENAI_API_KEY=` (or another provider key) matching `MODEL`.
+- `OPENMUSE_ACCESS_KEY=`, `TOKEN_ENCRYPTION_KEY=`, `WORKER_TOKEN=` — generate random secrets (see `.env.docker.example`).
 - `CPK_TELEMETRY_ID=` *(optional, recommended)* — from the **same** CopilotKit project (CLI writes it to `.env` where you ran `project select`). Leave blank if you don’t have it.
 
-Already handled (generated in `.env.docker`): `OPENMUSE_ACCESS_KEY`, `TOKEN_ENCRYPTION_KEY`, `WORKER_TOKEN`. **Rotate them** for any real/shared deployment and never commit `.env.docker` (it’s gitignored).
+**Keep secrets private and never commit `.env.docker`** (gitignored).
 
-Model (local/free, already configured):
+Model (OpenAI-compatible gateway example; local/free via Ollama):
 ```env
+AGENT_BACKEND=model
 MODEL=openai/llama3.2:3b
 OPENAI_BASE_URL=http://host.docker.internal:11434/v1
 OPENAI_API_KEY=ollama
 OPENAI_CHAT_COMPLETIONS=true
 ```
-Change `MODEL` to any model you have pulled. The `api` service maps `host.docker.internal` so the container can reach Ollama on the host. Keep Ollama listening (default `:11434`).
+Use `MODEL=openai/<vendor/model-id>` for OpenMuse (required provider prefix). Change `MODEL` to any model available on your gateway/provider. The `api` service maps `host.docker.internal` so the container can reach services on the host. Keep Ollama listening (default `:11434`) when using local Ollama.
 
 Build-time notes:
 - `EXPO_PUBLIC_API_URL` and `PUBLIC_API_URL` are **baked into the web bundle at build time** and must be the API URL the user’s **browser** can reach. For a non-localhost host, set both, keep `ALLOWED_ORIGINS` in sync, and rebuild (`--build`).
 - `WORKSPACE_MODE=live` is required because the API binds `0.0.0.0` in Docker (sample mode is loopback-only).
+- **Computer (optional):** set `COMPUTER_ENABLED=true`, mount Docker socket (enabled in `docker/compose.yaml`), and build the sandbox image once: `docker build -t openmuse-computer:local -f apps/computer/Dockerfile apps/computer`. After changing `.env.docker`, recreate affected services (`docker compose ... up -d --force-recreate api`).
 
 ## 2) Build & run (first build)
 First build downloads dependencies and the **Playwright/Chromium** image for the browser worker — it can take a long time on slow networks. Run **without `-d`** first to watch progress/errors:

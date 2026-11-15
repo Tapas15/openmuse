@@ -8,6 +8,8 @@ services:
     environment:
       WORKER_HOST: 0.0.0.0
       WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN to a random secret of at least 32 characters}
+      WORKER_DATA_DIR: /data
+      BROWSER_HEADLESS: ${BROWSER_HEADLESS:-true}
     ports:
       - "127.0.0.1:8790:8790"
     volumes:

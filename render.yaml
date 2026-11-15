@@ -24,6 +24,10 @@ services:
         value: model
       - key: MODEL
         value: openai/gpt-5
+      - key: OPENAI_BASE_URL
+        sync: false
+      - key: OPENAI_CHAT_COMPLETIONS
+        sync: false
       - key: DATA_DIR
         value: /var/data/openmuse
       - key: TASK_WORKER_ENABLED
