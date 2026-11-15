@@ -1,0 +1,112 @@
+name: openmuse
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/api.Dockerfile
+    init: true
+    restart: unless-stopped
+    # Dev-only: lets the "computer" feature manage local Docker containers.
+    # Mounting the Docker socket gives this container control of the host Docker engine.
+    user: root
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8787
+      WORKSPACE_MODE: ${WORKSPACE_MODE:-live}
+      AGENT_BACKEND: ${AGENT_BACKEND:-model}
+      MODEL: ${MODEL:-openai/gpt-5}
+      DATA_DIR: /data/openmuse
+      TASK_WORKER_ENABLED: ${TASK_WORKER_ENABLED:-true}
+      WEB_SEARCH_ENABLED: ${WEB_SEARCH_ENABLED:-true}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8787}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8081}
+      OPENMUSE_ACCESS_KEY: ${OPENMUSE_ACCESS_KEY:?set OPENMUSE_ACCESS_KEY (random, 24+ chars)}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?set TOKEN_ENCRYPTION_KEY (32 random bytes, base64)}
+      CPK_INTELLIGENCE_API_KEY: ${CPK_INTELLIGENCE_API_KEY:?set server-only CPK_INTELLIGENCE_API_KEY}
+      CPK_TELEMETRY_ID: ${CPK_TELEMETRY_ID:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      GOOGLE_GENERATIVE_AI_BASE_URL: ${GOOGLE_GENERATIVE_AI_BASE_URL:-}
+      OPENAI_CHAT_COMPLETIONS: ${OPENAI_CHAT_COMPLETIONS:-}
+      BROWSER_WORKER_URL: ${BROWSER_WORKER_URL:-}
+      WORKER_TOKEN: ${WORKER_TOKEN:-}
+      COMPUTER_ENABLED: ${COMPUTER_ENABLED:-false}
+      COMPUTER_IMAGE: ${COMPUTER_IMAGE:-openmuse-computer:local}
+      COMPUTER_DEPLOYMENT_ID: ${COMPUTER_DEPLOYMENT_ID:-}
+      DOCKER_HOST: unix:///var/run/docker.sock
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - openmuse-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/web.Dockerfile
+      args:
+        # Baked into the Expo web bundle at build time. Must be the API URL the user's browser can reach.
+        EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:-http://localhost:8787}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:80"
+
+  # Optional persistent Chromium (page reads, screenshots, Take control).
+  # Disable with: --scale browser=0  (and clear BROWSER_WORKER_URL).
+  browser:
+    build:
+      context: ../apps/worker
+    init: true
+    restart: unless-stopped
+    environment:
+      WORKER_HOST: 0.0.0.0
+      WORKER_TOKEN: ${WORKER_TOKEN:-}
+      WORKER_DATA_DIR: /data
+      BROWSER_HEADLESS: ${BROWSER_HEADLESS:-true}
+    volumes:
+      - browser-profiles:/data
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /var/lib/xkb:size=8m,mode=1777
+    shm_size: 512mb
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8790/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  openmuse-data:
+  browser-profiles:

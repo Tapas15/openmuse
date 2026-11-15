@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Settings2,
+  Trash2,
 } from "lucide-react-native";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
@@ -32,6 +33,7 @@ const ThreadContext = createContext<{
   retry: () => void;
   select: (selection: Selection) => void;
   start: () => void;
+  remove: (id: string) => void;
   claimPrompt: (id: number) => boolean;
 } | null>(null);
 export function ThreadsProvider({ children }: { children: ReactNode }) {
@@ -71,6 +73,12 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
     setVisited((items) => (items.some((item) => item.id === next.id) ? items : [...items, next]));
     navigate("chat");
   }
+  function remove(id: string) {
+    setVisited((items) => items.filter((item) => item.id !== id));
+    setSelection((current) =>
+      current.id === id ? { id: mainId, existing: true } : current,
+    );
+  }
   return (
     <ThreadContext.Provider
       value={{
@@ -88,6 +96,7 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
         selection,
         select,
         start: () => select({ id: newThreadId(), existing: false }),
+        remove,
       }}
     >
       {children}
@@ -110,6 +119,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
     retry,
     select,
     start,
+    remove,
   } = useMuseThread();
   const { workspace, open, navigate, refresh } = useWorkspace();
   const threads = useThreads({ agentId: "default", enabled, includeArchived: true, limit: 20 });
@@ -186,18 +196,41 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                   (item) =>
                     item.id !== mainId && !threads.threads.some((saved) => saved.id === item.id),
                 )
-                .map((item, index) => (
-                  <LinkRow
-                    key={item.id}
-                    icon={MessageCircle}
-                    title={`Side chat ${index + 1}`}
-                    detail="Open in this app"
-                    onPress={() => {
-                      select(item);
-                      onClose();
-                    }}
-                  />
-                ))}
+                  .map((item, index) => (
+                    <View
+                      key={item.id}
+                      style={{
+                        paddingVertical: 12,
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.line,
+                        gap: 10,
+                      }}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open conversation: Side chat ${index + 1}`}
+                        accessibilityState={{ selected: selection.id === item.id }}
+                        onPress={() => {
+                          select(item);
+                          onClose();
+                        }}
+                        style={[s.row, { gap: 10 }]}
+                      >
+                        <MessageCircle size={19} color={colors.text} />
+                        <Text style={[s.text, { flex: 1 }]}>{`Side chat ${index + 1}`}</Text>
+                      </Pressable>
+                      <View style={[s.row, { gap: 8 }]}>
+                        <Button
+                          small
+                          icon={Trash2}
+                          disabled={threads.isMutating}
+                          onPress={() => remove(item.id)}
+                        >
+                          Remove
+                        </Button>
+                      </View>
+                    </View>
+                  ))}
             {threads.threads
               .filter((thread) => thread.id !== mainId && thread.archived === archived)
               .map((thread) => (
@@ -243,20 +276,43 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
                     >
                       {editing === thread.id ? "Save name" : "Rename"}
                     </Button>
+                  <Button
+                    small
+                    icon={Archive}
+                    disabled={threads.isMutating}
+                    onPress={() =>
+                      void mutate(() =>
+                        thread.archived
+                          ? threads.unarchiveThread(thread.id)
+                          : threads.archiveThread(thread.id),
+                      )
+                    }
+                  >
+                    {thread.archived ? "Restore" : "Archive"}
+                  </Button>
+                  {("deleteThread" in threads || !thread.archived) && (
                     <Button
                       small
-                      icon={Archive}
+                      icon={Trash2}
                       disabled={threads.isMutating}
                       onPress={() =>
-                        void mutate(() =>
-                          thread.archived
-                            ? threads.unarchiveThread(thread.id)
-                            : threads.archiveThread(thread.id),
-                        )
+                        void mutate(async () => {
+                          if ("deleteThread" in threads) {
+                            await (threads as any).deleteThread(thread.id);
+                          } else {
+                            await threads.archiveThread(thread.id);
+                          }
+                          if (selection.id === thread.id) {
+                            select({ id: mainId, existing: true });
+                          }
+                          remove(thread.id);
+                          threads.refetchThreads?.();
+                        })
                       }
                     >
-                      {thread.archived ? "Restore" : "Archive"}
+                      {"deleteThread" in threads ? "Delete" : "Remove"}
                     </Button>
+                  )}
                   </View>
                 </View>
               ))}

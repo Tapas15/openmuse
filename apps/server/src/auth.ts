@@ -13,11 +13,11 @@ export class Auth {
     private readonly signingKey: string,
   ) {}
   async session(accessKey?: string) {
+    const key = accessKey?.trim();
+    const expected = this.config.accessKey?.trim();
     if (
       this.config.mode === "live" &&
-      (!accessKey ||
-        !this.config.accessKey ||
-        !timingSafeEqual(digest(accessKey), digest(this.config.accessKey)))
+      (!key || !expected || !timingSafeEqual(digest(key), digest(expected)))
     )
       throw new AppError("Access key is incorrect", 401);
     const token = randomBytes(32).toString("base64url");

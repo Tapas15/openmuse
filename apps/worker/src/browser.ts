@@ -180,14 +180,19 @@ export async function createBrowserManager(
     let context: BrowserContext;
     try {
       const { chromium } = await import("playwright");
+      const headless = process.env.BROWSER_HEADLESS !== "false";
+      // Headed mode needs an X server (Xvfb). If DISPLAY wasn't inherited, try :99.
+      const display = headless ? undefined : (process.env.DISPLAY || ":99");
+      if (display) process.env.DISPLAY = display;
       context = await chromium.launchPersistentContext(profileDir, {
         // Chromium does not need the worker API credential in its environment.
         env: {
           HOME: process.env.HOME ?? "/tmp",
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           LANG: "C.UTF-8",
+          ...(display ? { DISPLAY: display } : {}),
         },
-        headless: true,
+        headless,
         viewport: { width: 1280, height: 800 },
         proxy: { server: proxy.url, bypass: "<-loopback>" },
         serviceWorkers: "block",
@@ -195,6 +200,7 @@ export async function createBrowserManager(
         downloadsPath: tempDirectory,
         timeout: 25_000,
         args: [
+          "--disable-dev-shm-usage",
           "--disable-quic",
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
           "--disable-extensions",
