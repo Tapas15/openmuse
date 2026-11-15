@@ -214,7 +214,7 @@ export function ChatScreen({
 }) {
   const { api, workspace: w, refresh, navigate } = useWorkspace();
   const { data: agentWorkspace, refresh: refreshAgent } = useAgentWorkspace();
-  const { enabled: richThreads, mainId, claimPrompt } = useMuseThread();
+  const { enabled: richThreads, mainId, claimPrompt, start, select } = useMuseThread();
   const selection = thread || { id: "local", existing: false };
   const threadId = richThreads ? selection.id : "local-main";
   const agentId = `openmuse-${threadId}`;
@@ -454,9 +454,112 @@ export function ChatScreen({
       setError(`Could not stop response: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  function addLocalReply(command: string, text: string) {
+    const now = Date.now();
+    agent.addMessage({ id: `cmd-${now}`, role: "user", content: command } as Message);
+    agent.addMessage({ id: `cmdr-${now}`, role: "assistant", content: text } as Message);
+    setError("");
+    setHistoryError("");
+    followLatest.current = true;
+    setAwayFromLatest(false);
+    void saveHistory().catch(() => {});
+  }
+  function handleSlashCommand(raw: string): boolean {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith("/")) return false;
+    const [head] = trimmed.split(/\s+/);
+    const cmd = head.toLowerCase();
+    const replyingNow = busy || agent.isRunning || syncing;
+    const clearDraft = () => {
+      setDraft("");
+      setInputHeight(44);
+      setAttachments([]);
+      setPicking(false);
+    };
+    if (cmd === "/stop") {
+      clearDraft();
+      if (replyingNow) void stop();
+      else addLocalReply(trimmed, "No active reply to stop.");
+      return true;
+    }
+    if (cmd === "/help" || cmd === "/commands") {
+      clearDraft();
+      addLocalReply(
+        trimmed,
+        [
+          "Available commands:",
+          "• /new, /clear, /reset — start a new chat (new side chat)",
+          "• /stop — stop the current reply",
+          "• /help, /commands — show this help",
+          "• /status — show chat/session status",
+          "• /whoami, /id — show workspace/profile info",
+          "",
+          "Tip: use the chat menu for thread history, rename/archive, and app sections.",
+        ].join("\n"),
+      );
+      return true;
+    }
+    if (cmd === "/new" || cmd === "/clear" || cmd === "/reset") {
+      clearDraft();
+      if (replyingNow) {
+        setError("Stop the current reply before starting a new chat.");
+        return true;
+      }
+      if (saveError) {
+        setError("Save or resolve the conversation save issue before starting a new chat.");
+        return true;
+      }
+      if (richThreads) start();
+      else {
+        agent.setMessages([]);
+        void saveHistory().catch(() => {});
+        setHistoryError("");
+        setLoaded(true);
+      }
+      setError("");
+      setShowResults(false);
+      return true;
+    }
+    if (cmd === "/status") {
+      clearDraft();
+      const lines = [
+        `Mode: ${(w as any).mode ?? "unknown"}`,
+        `Agent ready: ${isReady ? "yes" : "no"} · loaded: ${loaded ? "yes" : "no"} · syncing: ${syncing ? "yes" : "no"} · busy: ${replyingNow ? "yes" : "no"}`,
+        `Thread: ${richThreads ? selection.id : "local"}${richThreads && selection.id === mainId ? " (main)" : ""}`,
+        `Rich threads: ${richThreads ? "enabled" : "disabled"}`,
+        `Queued: ${outbox.pending.length}${outbox.paused ? " (paused)" : ""}`,
+        `Messages: ${(agent.messages || []).length}`,
+      ];
+      addLocalReply(trimmed, lines.join("\n"));
+      return true;
+    }
+    if (cmd === "/whoami" || cmd === "/id") {
+      clearDraft();
+      const profile = (w as any).profile || {};
+      const name = profile.name || profile.displayName || "local-user";
+      const mode = (w as any).mode ?? "unknown";
+      addLocalReply(
+        trimmed,
+        [
+          `User: ${name}`,
+          `Mode: ${mode}`,
+          profile.id ? `ID: ${profile.id}` : undefined,
+          (w as any).runtime?.agentConfigured != null
+            ? `Agent configured: ${(w as any).runtime.agentConfigured ? "yes" : "no"}`
+            : undefined,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+      return true;
+    }
+    return false;
+  }
   function send() {
     const text = draft.trim();
-    if (!text || !isReady || !loaded) return;
+    if (!text) return;
+    if (handleSlashCommand(text)) return;
+    if (!isReady || !loaded) return;
     // A new submission can continue after Stop; held follow-ups still need explicit resume.
     if (!busy && !agent.isRunning && !saveError && !queue.getSnapshot().pending.length)
       queue.resume();
