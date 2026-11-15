@@ -22,3 +22,7 @@ artifacts/
 
 # Added by CopilotKit CLI: browser snapshots a coding agent writes.
 .playwright-mcp/
+
+# Local dev runner artifacts
+.dev-pids.json
+.dev-logs/
