@@ -131,6 +131,9 @@ export class AgentService {
       id: "identity",
       name: "OpenMuse",
       tone: "warm",
+      avatar: "sky",
+      pov: "",
+      showChatUpdates: true,
     });
   }
   async snapshot(owner: string): Promise<AgentWorkspace> {
@@ -155,7 +158,13 @@ export class AgentService {
       memories,
       artifacts,
       notifications,
-      identity: identity ?? { name: "OpenMuse", tone: "warm" },
+      identity: identity ?? {
+        name: "OpenMuse",
+        tone: "warm",
+        avatar: "sky",
+        pov: "",
+        showChatUpdates: true,
+      },
       worker: {
         running:
           this.worker.running ||

@@ -128,7 +128,23 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
       .object({
         name: z.string().trim().min(1).max(80),
         tone: z.enum(["warm", "concise", "thoughtful"]),
-        avatar: z.enum(["sky", "sand", "lilac"]).optional(),
+        avatar: z
+          .string()
+          .trim()
+          .min(1)
+          .max(700000)
+          .refine(
+            (v) =>
+              v === "sky" ||
+              v === "sand" ||
+              v === "lilac" ||
+              v.startsWith("data:image/") ||
+              v.startsWith("https://") ||
+              v.startsWith("http://"),
+            "Avatar must be a preset or an image URL/data image",
+          )
+          .optional(),
+        pov: z.string().trim().max(2000).optional(),
         showChatUpdates: z.boolean().optional(),
       })
       .parse(await c.req.json());

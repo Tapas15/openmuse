@@ -3,10 +3,12 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 PID_FILE = ROOT / ".dev-pids.json"
@@ -36,6 +38,77 @@ def base_env():
     ):
         env.pop(k, None)
     return env
+
+
+def env_file_value(key: str):
+    path = ROOT / ".env"
+    if not path.exists():
+        return None
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() != key:
+            continue
+        v = v.strip().strip('"').strip("'")
+        return v
+    return None
+
+
+def tcp_ok(host: str, port: int, timeout: float = 1.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def docker_container_status(name: str):
+    docker = shutil.which("docker")
+    if not docker:
+        return None
+    try:
+        r = subprocess.run(
+            [docker, "inspect", "-f", "{{.State.Status}}", name],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        if r.returncode != 0:
+            return "not found"
+        return (r.stdout or "").strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def check_database(print_only: bool = True) -> bool:
+    # Prefer explicit env, else .env value (server loads .env similarly for config).
+    database_url = os.environ.get("DATABASE_URL") or env_file_value("DATABASE_URL")
+    print("Database check:", flush=True)
+    ok = True
+    if database_url:
+        parsed = urlparse(database_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 5432
+        reachable = tcp_ok(host, port)
+        status = "reachable" if reachable else "NOT reachable"
+        print(f"  DATABASE_URL: set ({host}:{port}) -> {status}", flush=True)
+        if not reachable:
+            ok = False
+            print("  Tip: start your Postgres and ensure DATABASE_URL is correct.", flush=True)
+        # Helpful hint for the common local dev container.
+        if "54329" in str(port) or "openmuse" in database_url:
+            c = docker_container_status("openmuse-dev-db")
+            if c:
+                print(f"  Docker container openmuse-dev-db: {c}", flush=True)
+                if c != "running":
+                    print("  Tip: run `docker start openmuse-dev-db` (or `docker ps -a --filter name=openmuse-dev-db`).", flush=True)
+    else:
+        pglite = ROOT / ".openmuse" / "postgres"
+        print(f"  DATABASE_URL: not set -> using embedded PGlite (local, no Docker) at {pglite}", flush=True)
+        print("  Tip: to use local Docker Postgres set DATABASE_URL (e.g. postgres://openmuse:openmuse@127.0.0.1:54329/openmuse) and start container `openmuse-dev-db`.", flush=True)
+    return ok
 
 
 def run_install():
@@ -105,6 +178,12 @@ def stop_all(entries):
 
 
 def main():
+    if "--check-db" in sys.argv:
+        ok = check_database()
+        sys.exit(0 if ok else 1)
+
+    check_database()
+
     if PID_FILE.exists():
         print(f"{PID_FILE.name} exists; run 'python stop.py' first if servers are already running.", flush=True)
 
@@ -138,6 +217,7 @@ def main():
     print("  Web:     http://127.0.0.1:8081  (foreground: pnpm dev:web)", flush=True)
     print(f"  Logs:    {LOG_DIR}", flush=True)
     print("  Stop:    Ctrl+C or run 'python stop.py'", flush=True)
+    print("  DB:      run `python run.py --check-db` to check database status only.", flush=True)
     print("Tip: if API crashes with PGlite/DB errors, stop and run with RESET_LOCAL_DB=1 (uses DATABASE_URL in .env if set).", flush=True)
 
     web_env = base_env()

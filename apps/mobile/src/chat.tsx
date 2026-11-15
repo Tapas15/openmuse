@@ -7,7 +7,7 @@ import {
   useRenderTool,
   useRenderToolCall,
 } from "@copilotkit/react-native/headless";
-import { ArrowDown, ArrowUp, FileText, RotateCcw, Square, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, FileText, RotateCcw, Settings2, Square, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Keyboard,
@@ -212,7 +212,7 @@ export function ChatScreen({
   thread?: Selection;
   active?: boolean;
 }) {
-  const { api, workspace: w, refresh, navigate } = useWorkspace();
+  const { api, workspace: w, refresh, navigate, open } = useWorkspace();
   const { data: agentWorkspace, refresh: refreshAgent } = useAgentWorkspace();
   const { enabled: richThreads, mainId, claimPrompt, start, select } = useMuseThread();
   const selection = thread || { id: "local", existing: false };
@@ -234,6 +234,7 @@ export function ChatScreen({
   const [attachments, setAttachments] = useState<string[]>([]);
   const list = useRef<ScrollView>(null);
   const [queue] = useState(() => new ConversationQueue());
+  const pendingClearMain = useRef(false);
   const choiceCompletions = useRef(
     new Map<string, { resolve: () => void; reject: (error: unknown) => void }>(),
   );
@@ -488,7 +489,8 @@ export function ChatScreen({
         trimmed,
         [
           "Available commands:",
-          "• /new, /clear, /reset — start a new chat (new side chat)",
+          "• /new, /reset — start a new side chat",
+          "• /clear — clear the current chat (main chat history when in main chat)",
           "• /stop — stop the current reply",
           "• /help, /commands — show this help",
           "• /status — show chat/session status",
@@ -499,7 +501,7 @@ export function ChatScreen({
       );
       return true;
     }
-    if (cmd === "/new" || cmd === "/clear" || cmd === "/reset") {
+    if (cmd === "/new" || cmd === "/reset") {
       clearDraft();
       if (replyingNow) {
         setError("Stop the current reply before starting a new chat.");
@@ -509,6 +511,7 @@ export function ChatScreen({
         setError("Save or resolve the conversation save issue before starting a new chat.");
         return true;
       }
+      queue.clear();
       if (richThreads) start();
       else {
         agent.setMessages([]);
@@ -520,11 +523,38 @@ export function ChatScreen({
       setShowResults(false);
       return true;
     }
+    if (cmd === "/clear") {
+      clearDraft();
+      if (replyingNow) {
+        setError("Stop the current reply before clearing the chat.");
+        return true;
+      }
+      if (saveError) {
+        setError("Save or resolve the conversation save issue before clearing the chat.");
+        return true;
+      }
+      if (richThreads && selection.id !== mainId) {
+        pendingClearMain.current = true;
+        queue.clear();
+        select({ id: mainId, existing: true });
+      } else {
+        agent.setMessages([]);
+        queue.clear();
+        void saveHistory().catch(() => {});
+        setHistoryError("");
+        setLoaded(true);
+      }
+      setError("");
+      setShowResults(false);
+      return true;
+    }
     if (cmd === "/status") {
       clearDraft();
+      const agentName = agentWorkspace?.identity.name || "OpenMuse";
       const lines = [
+        `Agent: ${agentName}`,
         `Mode: ${(w as any).mode ?? "unknown"}`,
-        `Agent ready: ${isReady ? "yes" : "no"} · loaded: ${loaded ? "yes" : "no"} · syncing: ${syncing ? "yes" : "no"} · busy: ${replyingNow ? "yes" : "no"}`,
+        `Agent ready: ${isReady ? "yes" : "no"} � loaded: ${loaded ? "yes" : "no"} � syncing: ${syncing ? "yes" : "no"} � busy: ${replyingNow ? "yes" : "no"}`,
         `Thread: ${richThreads ? selection.id : "local"}${richThreads && selection.id === mainId ? " (main)" : ""}`,
         `Rich threads: ${richThreads ? "enabled" : "disabled"}`,
         `Queued: ${outbox.pending.length}${outbox.paused ? " (paused)" : ""}`,
@@ -538,10 +568,12 @@ export function ChatScreen({
       const profile = (w as any).profile || {};
       const name = profile.name || profile.displayName || "local-user";
       const mode = (w as any).mode ?? "unknown";
+      const agentName = agentWorkspace?.identity.name || "OpenMuse";
       addLocalReply(
         trimmed,
         [
           `User: ${name}`,
+          `Agent: ${agentName}`,
           `Mode: ${mode}`,
           profile.id ? `ID: ${profile.id}` : undefined,
           (w as any).runtime?.agentConfigured != null
@@ -1009,6 +1041,21 @@ export function ChatScreen({
             </View>
           )}
           <View style={[s.row, { gap: 7, alignItems: "flex-end" }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Agent settings, name, image and memory"
+              onPress={() => open({ type: "agent-settings" })}
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 24,
+                backgroundColor: pressed ? colors.sky : "transparent",
+              })}
+            >
+              <Settings2 size={22} color={colors.text} strokeWidth={1.8} />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Attach a document"

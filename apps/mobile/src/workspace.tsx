@@ -22,7 +22,8 @@ export type Detail =
   | { type: "delegate"; goalId?: string; milestoneId?: string }
   | { type: "notifications" }
   | { type: "computer" }
-  | { type: "menu" };
+  | { type: "menu" }
+  | { type: "agent-settings" };
 export interface WorkspaceContextValue {
   workspace: Workspace;
   api: MuseApi;

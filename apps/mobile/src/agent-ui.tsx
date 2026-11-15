@@ -7,6 +7,7 @@ import {
   FileText,
   Globe2,
   Heart,
+  ImagePlus,
   Lightbulb,
   ListChecks,
   Mail,
@@ -16,9 +17,12 @@ import {
   RefreshCw,
   Square,
   Target,
+  Trash2,
   Users,
   X,
 } from "lucide-react-native";
+import * as DocumentPicker from "expo-document-picker";
+import { readAsStringAsync } from "expo-file-system/legacy";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Linking, Pressable, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -1718,14 +1722,12 @@ export function NotificationsSheet() {
     </Sheet>
   );
 }
-export function AppsScreen() {
-  const { navigate, open } = useWorkspace();
+export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
   const { data, mutate } = useAgentWorkspace();
-  const [query, setQuery] = useState("");
-  const [settings, setSettings] = useState(false);
   const [name, setName] = useState(data?.identity.name || "OpenMuse");
   const [tone, setTone] = useState(data?.identity.tone || "warm");
   const [avatar, setAvatar] = useState(data?.identity.avatar || "sky");
+  const [pov, setPov] = useState(data?.identity.pov || "");
   const [showChatUpdates, setShowChatUpdates] = useState(data?.identity.showChatUpdates !== false);
   const [memory, setMemory] = useState("");
   const [error, setError] = useState("");
@@ -1735,12 +1737,14 @@ export function AppsScreen() {
       setName(data.identity.name);
       setTone(data.identity.tone);
       setAvatar(data.identity.avatar || "sky");
+      setPov(data.identity.pov || "");
       setShowChatUpdates(data.identity.showChatUpdates !== false);
     }
   }, [
     data?.identity.name,
     data?.identity.tone,
     data?.identity.avatar,
+    data?.identity.pov,
     data?.identity.showChatUpdates,
   ]);
   async function save(path: string, body: unknown) {
@@ -1749,12 +1753,162 @@ export function AppsScreen() {
     try {
       await mutate(path, body);
       if (path === "/memories") setMemory("");
+      if (path === "/identity") onSaved?.();
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
+  async function pickAvatarImage() {
+    setError("");
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["image/*"],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      const mime = asset.mimeType || "image/png";
+      if (!mime.startsWith("image/")) {
+        setError("Choose an image file.");
+        return;
+      }
+      if (typeof asset.size === "number" && asset.size > 350000) {
+        setError("Image is too large. Choose an image under 350 KB.");
+        return;
+      }
+      if (!asset.uri) {
+        setError("Could not read the selected image.");
+        return;
+      }
+      const base64 = await readAsStringAsync(asset.uri, { encoding: "base64" });
+      setAvatar(`data:${mime};base64,${base64}`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  return (
+    <View style={{ gap: 12 }}>
+      <Card style={{ gap: 10 }}>
+        <SectionHeading title="Your agent" />
+        <View style={[s.row, { gap: 16, justifyContent: "center", marginBottom: 12 }]}>
+          <View style={{ alignItems: "center", gap: 8 }}>
+            <Mascot size={62} variant={avatar} />
+            <Text style={s.small}>Current</Text>
+          </View>
+          {(["sky", "sand", "lilac"] as const).map((item) => (
+            <Pressable
+              key={item}
+              accessibilityRole="radio"
+              accessibilityLabel={`${statusLabel(item)} avatar`}
+              accessibilityState={{ checked: avatar === item }}
+              onPress={() => setAvatar(item)}
+              style={{
+                padding: 7,
+                borderRadius: 24,
+                backgroundColor: avatar === item ? colors.sky : colors.canvas,
+              }}
+            >
+              <Mascot size={62} variant={item} />
+            </Pressable>
+          ))}
+        </View>
+        <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+          <Button small icon={ImagePlus} onPress={() => void pickAvatarImage()}>
+            Upload image
+          </Button>
+          {!["sky", "sand", "lilac"].includes(avatar) && (
+            <Button small icon={Trash2} onPress={() => setAvatar("sky")}>
+              Use default
+            </Button>
+          )}
+        </View>
+        <Field label="Name" value={name} onChangeText={setName} />
+        <Field
+          label="Personality / point of view"
+          value={pov}
+          onChangeText={setPov}
+          placeholder="How your agent should think, speak, and approach tasks across chats"
+          multiline
+        />
+        <View style={[s.row, { gap: 8 }]}>
+          {(["warm", "concise", "thoughtful"] as const).map((item) => (
+            <Button key={item} small primary={tone === item} onPress={() => setTone(item)}>
+              {statusLabel(item)}
+            </Button>
+          ))}
+        </View>
+        <CheckRow
+          label="Show background updates in chat"
+          checked={showChatUpdates}
+          onPress={() => setShowChatUpdates(!showChatUpdates)}
+        />
+        <Text style={s.small}>
+          Activity and notifications always keep the full record, including requests for approval.
+        </Text>
+        <Button
+          busy={busy}
+          disabled={!name.trim()}
+          onPress={() =>
+            void save("/identity", {
+              name: name.trim(),
+              tone,
+              avatar,
+              pov: pov.trim(),
+              showChatUpdates,
+            })
+          }
+        >
+          Save preferences
+        </Button>
+      </Card>
+      <Card style={{ gap: 12 }}>
+        <SectionHeading title="Memory" />
+        <Text style={s.muted}>Context you can inspect, correct or forget. Shared across all chats.</Text>
+        {data?.memories.map((item) => (
+          <MemoryRow key={item.id} memory={item} />
+        ))}
+        <Field
+          label="Remember something about me"
+          value={memory}
+          onChangeText={setMemory}
+          placeholder="I prefer morning meetings"
+        />
+        <Button
+          busy={busy}
+          disabled={!memory.trim()}
+          onPress={() =>
+            void save("/memories", { text: memory.trim(), source: "User added in settings" })
+          }
+        >
+          Remember
+        </Button>
+      </Card>
+      <ErrorNotice error={error} />
+    </View>
+  );
+}
+
+export function AgentSettingsSheet() {
+  const { close } = useWorkspace();
+  return (
+    <Sheet
+      title="Agent personality & memory"
+      subtitle="Change name, image, personality, and memory. Saved centrally for all chats."
+      onClose={close}
+    >
+      <AgentSettingsPanel />
+    </Sheet>
+  );
+}
+
+export function AppsScreen() {
+  const { navigate, open } = useWorkspace();
+  const { data } = useAgentWorkspace();
+  const [query, setQuery] = useState("");
+  const [settings, setSettings] = useState(false);
   const shortcuts = [
     {
       section: "mail" as const,
@@ -1812,80 +1966,7 @@ export function AppsScreen() {
       <Button onPress={() => setSettings(!settings)}>
         {settings ? "Close agent settings" : "Personality & memory"}
       </Button>
-      {settings && (
-        <>
-          <Card style={{ gap: 10 }}>
-            <SectionHeading title="Your agent" />
-            <View style={[s.row, { gap: 16, justifyContent: "center", marginBottom: 12 }]}>
-              {(["sky", "sand", "lilac"] as const).map((item) => (
-                <Pressable
-                  key={item}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${statusLabel(item)} avatar`}
-                  accessibilityState={{ checked: avatar === item }}
-                  onPress={() => setAvatar(item)}
-                  style={{
-                    padding: 7,
-                    borderRadius: 24,
-                    backgroundColor: avatar === item ? colors.sky : colors.canvas,
-                  }}
-                >
-                  <Mascot size={62} variant={item} />
-                </Pressable>
-              ))}
-            </View>
-            <Field label="Name" value={name} onChangeText={setName} />
-            <View style={[s.row, { gap: 8 }]}>
-              {(["warm", "concise", "thoughtful"] as const).map((item) => (
-                <Button key={item} small primary={tone === item} onPress={() => setTone(item)}>
-                  {statusLabel(item)}
-                </Button>
-              ))}
-            </View>
-            <CheckRow
-              label="Show background updates in chat"
-              checked={showChatUpdates}
-              onPress={() => setShowChatUpdates(!showChatUpdates)}
-            />
-            <Text style={s.small}>
-              Activity and notifications always keep the full record, including requests for
-              approval.
-            </Text>
-            <Button
-              busy={busy}
-              disabled={!name.trim()}
-              onPress={() =>
-                void save("/identity", { name: name.trim(), tone, avatar, showChatUpdates })
-              }
-            >
-              Save preferences
-            </Button>
-          </Card>
-          <Card style={{ gap: 12 }}>
-            <SectionHeading title="Memory" />
-            <Text style={s.muted}>Context you can inspect, correct or forget.</Text>
-            {data?.memories.map((item) => (
-              <MemoryRow key={item.id} memory={item} />
-            ))}
-            <Field
-              label="Remember something about me"
-              value={memory}
-              onChangeText={setMemory}
-              placeholder="I prefer morning meetings"
-            />
-            <Button
-              busy={busy}
-              disabled={!memory.trim()}
-              onPress={() =>
-                void save("/memories", { text: memory.trim(), source: "User added in Apps" })
-              }
-            >
-              Remember
-            </Button>
-          </Card>
-        </>
-      )}
-      <ErrorNotice error={error} />
+      {settings && <AgentSettingsPanel />}
     </View>
   );
 }
