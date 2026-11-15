@@ -5,6 +5,7 @@ import {
   type AgentIdentity,
   type AgentMemory,
   type AgentNotification,
+  type AgentSkill,
   type AgentTask,
   type AgentWorkspace,
   createTaskSchema,
@@ -135,10 +136,87 @@ export class AgentService {
       pov: "",
       showChatUpdates: true,
     });
+    await this.db.insertIfAbsent(owner, "agent-settings", {
+      id: "skills",
+      skills: [],
+    });
+  }
+
+  async listSkills(owner: string): Promise<AgentSkill[]> {
+    await this.ensure(owner);
+    const row = await this.db.get<{ skills: AgentSkill[] }>(owner, "agent-settings", "skills");
+    return row?.skills ?? [];
+  }
+
+  async enableSkill(owner: string, skillId: string): Promise<AgentSkill> {
+    await this.ensure(owner);
+    const row = await this.db.get<{ skills: AgentSkill[] }>(owner, "agent-settings", "skills");
+    const skills = row?.skills ?? [];
+    const existing = skills.find((s) => s.id === skillId);
+    if (existing) {
+      if (existing.enabled) return existing;
+      const saved = await this.db.compareAndSwap<{ skills: AgentSkill[] }>(
+        owner,
+        "agent-settings",
+        "skills",
+        { skills },
+        {
+          skills: skills.map((s) => (s.id === skillId ? { ...s, enabled: true } : s)),
+        },
+      );
+      if (!saved) throw new AppError("Skill changed; refresh and try again", 409);
+      return saved.skills.find((s) => s.id === skillId)!;
+    }
+    // Built-in skill definitions
+    const builtIn: AgentSkill = builtInSkills()[skillId];
+    if (!builtIn) throw new AppError("Unknown skill", 404);
+    const skill: AgentSkill = { ...builtIn, enabled: true };
+    const saved = await this.db.compareAndSwap<{ skills: AgentSkill[] }>(
+      owner,
+      "agent-settings",
+      "skills",
+      { skills },
+      { skills: [...skills, skill] },
+    );
+    if (!saved) throw new AppError("Skill changed; refresh and try again", 409);
+    return skill;
+  }
+
+  async disableSkill(owner: string, skillId: string): Promise<AgentSkill> {
+    await this.ensure(owner);
+    const row = await this.db.get<{ skills: AgentSkill[] }>(owner, "agent-settings", "skills");
+    const skills = row?.skills ?? [];
+    const existing = skills.find((s) => s.id === skillId);
+    if (!existing) throw new AppError("Skill not found", 404);
+    const saved = await this.db.compareAndSwap<{ skills: AgentSkill[] }>(
+      owner,
+      "agent-settings",
+      "skills",
+      { skills },
+      { skills: skills.map((s) => (s.id === skillId ? { ...s, enabled: false } : s)) },
+    );
+    if (!saved) throw new AppError("Skill changed; refresh and try again", 409);
+    return saved.skills.find((s) => s.id === skillId)!;
+  }
+
+  async removeSkill(owner: string, skillId: string): Promise<void> {
+    await this.ensure(owner);
+    const row = await this.db.get<{ skills: AgentSkill[] }>(owner, "agent-settings", "skills");
+    const skills = row?.skills ?? [];
+    const existing = skills.find((s) => s.id === skillId);
+    if (!existing) throw new AppError("Skill not found", 404);
+    const saved = await this.db.compareAndSwap<{ skills: AgentSkill[] }>(
+      owner,
+      "agent-settings",
+      "skills",
+      { skills },
+      { skills: skills.filter((s) => s.id !== skillId) },
+    );
+    if (!saved) throw new AppError("Skill changed; refresh and try again", 409);
   }
   async snapshot(owner: string): Promise<AgentWorkspace> {
     await this.ensure(owner);
-    const [tasks, goals, monitors, ideas, memories, artifacts, notifications, identity] =
+    const [tasks, goals, monitors, ideas, memories, artifacts, notifications, identity, skills] =
       await Promise.all([
         this.db.list<AgentTask>(owner, "tasks"),
         this.db.list<Goal>(owner, "goals"),
@@ -148,6 +226,7 @@ export class AgentService {
         this.db.list<AgentArtifact>(owner, "agent-artifacts"),
         this.db.list<AgentNotification>(owner, "notifications"),
         this.db.get<AgentIdentity>(owner, "agent-settings", "identity"),
+        this.listSkills(owner),
       ]);
     const heartbeat = await this.db.get<{ lastTickAt: string }>("system", "worker-status", "tasks");
     return {
@@ -165,6 +244,7 @@ export class AgentService {
         pov: "",
         showChatUpdates: true,
       },
+      skills,
       worker: {
         running:
           this.worker.running ||
@@ -1215,4 +1295,121 @@ export class AgentService {
     const matches = [...text.matchAll(/(?:\$|USD)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/g)];
     return matches.some((m) => Number(m[1].replace(/,/g, "")) < threshold);
   }
+}
+
+function builtInSkills(): Record<string, AgentSkill> {
+  const now = new Date().toISOString();
+  return {
+    weather: {
+      id: "weather",
+      name: "Weather",
+      description: "Check current weather and forecast for a location.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "get_weather",
+          description: "Get current weather for a city",
+          parameters: {
+            type: "object",
+            properties: { city: { type: "string", description: "City name" } },
+            required: ["city"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    calculator: {
+      id: "calculator",
+      name: "Calculator",
+      description: "Perform mathematical calculations.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "calculate",
+          description: "Evaluate a math expression",
+          parameters: {
+            type: "object",
+            properties: { expression: { type: "string", description: "Math expression" } },
+            required: ["expression"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    translator: {
+      id: "translator",
+      name: "Translator",
+      description: "Translate text between languages.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "translate_text",
+          description: "Translate text to a target language",
+          parameters: {
+            type: "object",
+            properties: {
+              text: { type: "string", description: "Text to translate" },
+              targetLanguage: { type: "string", description: "Target language code" },
+            },
+            required: ["text", "targetLanguage"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    reminder: {
+      id: "reminder",
+      name: "Reminder",
+      description: "Set reminders and scheduled notifications.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "set_reminder",
+          description: "Set a reminder for a future time",
+          parameters: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: "Reminder title" },
+              dueAt: { type: "string", description: "ISO date-time" },
+            },
+            required: ["title", "dueAt"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    file_manager: {
+      id: "file_manager",
+      name: "File Manager",
+      description: "List, read, and manage workspace files.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "list_files",
+          description: "List files in workspace",
+          parameters: { type: "object", properties: {} },
+        },
+        {
+          name: "read_file",
+          description: "Read a file by path",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string", description: "File path" } },
+            required: ["path"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+  };
 }

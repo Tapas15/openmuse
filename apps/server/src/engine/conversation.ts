@@ -9,6 +9,7 @@ import {
   createTaskSchema,
   goalInputSchema,
   monitorInputSchema,
+  type AgentSkill,
 } from "../../../../packages/domain/src/agent.ts";
 import { calendarRangeSchema } from "../../../../packages/domain/src/index.ts";
 import { jevActionPrefix, parseJevAction } from "../../../../packages/domain/src/jev.ts";
@@ -162,6 +163,26 @@ export class ConversationAgent extends AbstractAgent {
             const agentTone = identity?.tone?.trim() || "thoughtful";
             const agentPov = identity?.pov?.trim();
 
+            const enabledSkills = await this.service.listSkills(this.owner);
+            const skillTools = enabledSkills
+              .filter((s) => s.enabled)
+              .flatMap((skill) =>
+                skill.tools.map((tool) =>
+                  defineTool({
+                    name: `skill:${skill.id}:${tool.name}`,
+                    description: `[Skill ${skill.name}] ${tool.description}`,
+                    parameters: z.object(tool.parameters as Parameters<typeof z.object>[0]),
+                    execute: async (args) => {
+                      return {
+                        skill: skill.name,
+                        tool: tool.name,
+                        result: `Skill tool '${tool.name}' executed with args: ${JSON.stringify(args)}. Implement custom logic for skill '${skill.id}'.`,
+                      };
+                    },
+                  }),
+                ),
+              );
+
             const q = latestText.trim();
             const setNameMatch =
               q.match(/(?:change|set|rename|call|update)\s+(?:your\s+)?(?:name|identity|me)\s+(?:to\s+)?["']?([^"'.,!?;]{1,80})["']?\s*$/i) ||
@@ -222,6 +243,7 @@ export class ConversationAgent extends AbstractAgent {
             }
 
             const tools = [
+      ...skillTools,
       ...computerTools(
         this.service.computer,
         this.service.files,

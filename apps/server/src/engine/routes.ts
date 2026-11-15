@@ -5,6 +5,7 @@ import type {
   AgentIdentity,
   AgentMemory,
   AgentNotification,
+  AgentSkill,
 } from "../../../../packages/domain/src/agent.ts";
 import { createTaskSchema } from "../../../../packages/domain/src/agent.ts";
 import { AppError } from "../errors.ts";
@@ -178,6 +179,17 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
     if (service.config.mode !== "sample") throw new AppError("Not found", 404);
     const body = z.object({ text: z.string().max(100000) }).parse(await c.req.json());
     await service.db.put(c.get("owner"), "sample-pages", { id: "availability", text: body.text });
+    return c.json({ ok: true });
+  });
+  app.get("/skills", async (c) => c.json(await service.listSkills(c.get("owner"))));
+  app.post("/skills/:id/enable", async (c) =>
+    c.json(await service.enableSkill(c.get("owner"), c.req.param("id"))),
+  );
+  app.post("/skills/:id/disable", async (c) =>
+    c.json(await service.disableSkill(c.get("owner"), c.req.param("id"))),
+  );
+  app.delete("/skills/:id", async (c) => {
+    await service.removeSkill(c.get("owner"), c.req.param("id"));
     return c.json({ ok: true });
   });
   return app;

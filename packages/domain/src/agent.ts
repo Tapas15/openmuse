@@ -124,6 +124,32 @@ export interface AgentIdentity {
   pov?: string;
   showChatUpdates?: boolean;
 }
+
+export interface AgentSkill {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  enabled: boolean;
+  tools: SkillTool[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SkillTool {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export const enableSkillSchema = z.object({
+  skillId: z.string().min(1),
+});
+
+export const disableSkillSchema = z.object({
+  skillId: z.string().min(1),
+});
+
 export interface AgentWorkspace {
   tasks: AgentTask[];
   goals: Goal[];
@@ -133,6 +159,7 @@ export interface AgentWorkspace {
   artifacts: AgentArtifact[];
   notifications: AgentNotification[];
   identity: AgentIdentity;
+  skills: AgentSkill[];
   worker: { running: boolean; lastTickAt?: string };
 }
 export const createTaskSchema = z.object({

@@ -30,6 +30,7 @@ import type { Artifact, BrowserSession } from "../../../packages/domain/src";
 import type {
   AgentArtifact,
   AgentMemory,
+  AgentSkill,
   AgentTask,
   Evidence,
   Goal,
@@ -1730,6 +1731,7 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
   const [pov, setPov] = useState(data?.identity.pov || "");
   const [showChatUpdates, setShowChatUpdates] = useState(data?.identity.showChatUpdates !== false);
   const [memory, setMemory] = useState("");
+  const [skills, setSkills] = useState<AgentSkill[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -1740,12 +1742,14 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
       setPov(data.identity.pov || "");
       setShowChatUpdates(data.identity.showChatUpdates !== false);
     }
+    if (data?.skills) setSkills(data.skills);
   }, [
     data?.identity.name,
     data?.identity.tone,
     data?.identity.avatar,
     data?.identity.pov,
     data?.identity.showChatUpdates,
+    data?.skills,
   ]);
   async function save(path: string, body: unknown) {
     setBusy(true);
@@ -1754,6 +1758,24 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
       await mutate(path, body);
       if (path === "/memories") setMemory("");
       if (path === "/identity") onSaved?.();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function toggleSkill(skillId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const skill = skills.find((s) => s.id === skillId);
+      if (!skill) return;
+      if (skill.enabled) {
+        await mutate(`/skills/${skillId}/disable`, {});
+      } else {
+        await mutate(`/skills/${skillId}/enable`, {});
+      }
+      setSkills(skills.map((s) => (s.id === skillId ? { ...s, enabled: !s.enabled } : s)));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -1886,6 +1908,23 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
           Remember
         </Button>
       </Card>
+      <Card style={{ gap: 12 }}>
+        <SectionHeading title="Skills" />
+        <Text style={s.muted}>Enable or disable agent skills. Each skill adds tools the agent can use.</Text>
+        {skills.map((skill) => (
+          <View key={skill.id} style={[s.row, { gap: 8, alignItems: "center", paddingBottom: 8 }]}>
+            <CheckRow
+              label={`${skill.name} · v${skill.version}`}
+              checked={skill.enabled}
+              onPress={() => void toggleSkill(skill.id)}
+            />
+            <Text style={s.small} numberOfLines={2}>
+              {skill.description}
+            </Text>
+          </View>
+        ))}
+        {skills.length === 0 && <Text style={s.small}>No skills available.</Text>}
+      </Card>
       <ErrorNotice error={error} />
     </View>
   );
@@ -1896,7 +1935,7 @@ export function AgentSettingsSheet() {
   return (
     <Sheet
       title="Agent personality & memory"
-      subtitle="Change name, image, personality, and memory. Saved centrally for all chats."
+      subtitle="Change name, image, personality, skills, and memory. Saved centrally for all chats."
       onClose={close}
     >
       <AgentSettingsPanel />
