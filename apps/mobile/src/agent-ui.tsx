@@ -1,3 +1,5 @@
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import {
   ArrowRight,
   Bell,
@@ -21,10 +23,8 @@ import {
   Users,
   X,
 } from "lucide-react-native";
-import * as DocumentPicker from "expo-document-picker";
-import { readAsStringAsync } from "expo-file-system/legacy";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Linking, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Platform, Pressable, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import type { Artifact, BrowserSession } from "../../../packages/domain/src";
 import type {
@@ -39,6 +39,7 @@ import type {
   RunEvent,
 } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { API_URL } from "./api.ts";
 import { ActivityScreen, ConnectionsScreen } from "./screens";
 import {
   Button,
@@ -1725,6 +1726,7 @@ export function NotificationsSheet() {
 }
 export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
   const { data, mutate } = useAgentWorkspace();
+  const { api } = useWorkspace();
   const [name, setName] = useState(data?.identity.name || "OpenMuse");
   const [tone, setTone] = useState(data?.identity.tone || "warm");
   const [avatar, setAvatar] = useState(data?.identity.avatar || "sky");
@@ -1734,6 +1736,7 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
   const [skills, setSkills] = useState<AgentSkill[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [imageUrl, setImageUrl] = useState("");
   useEffect(() => {
     if (data?.identity) {
       setName(data.identity.name);
@@ -1797,16 +1800,48 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
         setError("Choose an image file.");
         return;
       }
-      if (typeof asset.size === "number" && asset.size > 350000) {
-        setError("Image is too large. Choose an image under 350 KB.");
-        return;
-      }
       if (!asset.uri) {
         setError("Could not read the selected image.");
         return;
       }
-      const base64 = await readAsStringAsync(asset.uri, { encoding: "base64" });
-      setAvatar(`data:${mime};base64,${base64}`);
+      let imageUrl: string;
+      if (Platform.OS === "web") {
+        const file = asset.file;
+        if (!file) throw new Error("The selected file could not be read. Please choose it again.");
+        const form = new FormData();
+        form.append("file", file, file.name);
+        const image = await api.request<{ url: string }>("/api/images", form);
+        imageUrl = image.url;
+      } else {
+        const uploadResult = await FileSystem.uploadAsync(`${API_URL}/api/images`, asset.uri, {
+          httpMethod: "POST",
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: "file",
+          mimeType: mime,
+          headers: { Authorization: `Bearer ${api.token}` },
+        });
+        if (uploadResult.status < 200 || uploadResult.status >= 300) {
+          const payload = JSON.parse(uploadResult.body);
+          throw new Error(payload.error || "Could not upload image.");
+        }
+        const image = JSON.parse(uploadResult.body) as { url: string };
+        imageUrl = image.url;
+      }
+      setAvatar(imageUrl);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  async function importImageFromUrl() {
+    setError("");
+    try {
+      const trimmed = imageUrl.trim();
+      if (!trimmed) throw new Error("Enter an image URL.");
+      if (!/^https?:\/\//i.test(trimmed))
+        throw new Error("URL must start with http:// or https://");
+      const image = await api.request<{ url: string }>("/api/images/from-url", { url: trimmed });
+      setAvatar(image.url);
+      setImageUrl("");
     } catch (e) {
       setError(errorText(e));
     }
@@ -1840,6 +1875,15 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
         <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
           <Button small icon={ImagePlus} onPress={() => void pickAvatarImage()}>
             Upload image
+          </Button>
+          <Field
+            label="Image URL"
+            value={imageUrl}
+            onChangeText={setImageUrl}
+            placeholder="https://example.com/image.png"
+          />
+          <Button small icon={Globe2} onPress={() => void importImageFromUrl()}>
+            Import from URL
           </Button>
           {!["sky", "sand", "lilac"].includes(avatar) && (
             <Button small icon={Trash2} onPress={() => setAvatar("sky")}>
@@ -1888,7 +1932,9 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
       </Card>
       <Card style={{ gap: 12 }}>
         <SectionHeading title="Memory" />
-        <Text style={s.muted}>Context you can inspect, correct or forget. Shared across all chats.</Text>
+        <Text style={s.muted}>
+          Context you can inspect, correct or forget. Shared across all chats.
+        </Text>
         {data?.memories.map((item) => (
           <MemoryRow key={item.id} memory={item} />
         ))}
@@ -1910,7 +1956,9 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
       </Card>
       <Card style={{ gap: 12 }}>
         <SectionHeading title="Skills" />
-        <Text style={s.muted}>Enable or disable agent skills. Each skill adds tools the agent can use.</Text>
+        <Text style={s.muted}>
+          Enable or disable agent skills. Each skill adds tools the agent can use.
+        </Text>
         {skills.map((skill) => (
           <View key={skill.id} style={[s.row, { gap: 8, alignItems: "center", paddingBottom: 8 }]}>
             <CheckRow

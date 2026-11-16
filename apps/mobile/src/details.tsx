@@ -795,7 +795,7 @@ function FileDetail({ file: f }: { file: Artifact }) {
       onClose={close}
       wide
     >
-      <PdfReader url={url} token={api.token} pageCount={f.pageCount} />
+      <PdfReader url={url} token={api.token} pageCount={f.pageCount ?? 0} />
       <View style={[s.row, { gap: 10, marginVertical: 18, flexWrap: "wrap" }]}>
         <Button icon={Download} onPress={() => void share()}>
           {Platform.OS === "web" ? "Open / download" : "Save or share"}

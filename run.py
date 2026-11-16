@@ -118,6 +118,26 @@ def run_install():
     subprocess.run(pnpm_cmd("install", "--frozen-lockfile"), cwd=ROOT, env=env, check=True, shell=(os.name == "nt"))
 
 
+def ensure_image_deps():
+    """Ensure the sharp image-processing dependency is installed (used by /api/images auto-resize)."""
+    try:
+        subprocess.run(
+            pnpm_cmd("ls", "sharp"),
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
+            shell=(os.name == "nt"),
+        )
+        print("+ sharp already installed", flush=True)
+        return
+    except subprocess.CalledProcessError:
+        pass
+    print("+", " ".join(pnpm_cmd("add", "-w", "sharp")), flush=True)
+    env = base_env()
+    env["CI"] = "true"
+    subprocess.run(pnpm_cmd("add", "-w", "sharp"), cwd=ROOT, env=env, check=True, shell=(os.name == "nt"))
+
+
 def start_bg(name, script, env=None):
     LOG_DIR.mkdir(exist_ok=True)
     out = open(LOG_DIR / f"{name}.out.log", "a", encoding="utf-8", buffering=1)
@@ -177,6 +197,49 @@ def stop_all(entries):
         pass
 
 
+def kill_ports():
+    """Kill processes listening on dev ports (8787, 8081, 8790)."""
+    PORTS = [8787, 8081, 8790]
+    if os.name == "nt":
+        ports = ",".join(str(p) for p in PORTS)
+        ps = (
+            f"$ports=@({ports}); "
+            "foreach($p in $ports){"
+            "  Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | "
+            "  ForEach-Object { try { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } catch {} }"
+            "}"
+        )
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
+    else:
+        for p in PORTS:
+            try:
+                out = subprocess.check_output(["lsof", "-ti", f"tcp:{p}"], text=True)
+                for line in out.split():
+                    kill_pid(int(line))
+            except Exception:
+                pass
+
+
+def stop_existing_dev_processes():
+    """Stop any previously started dev processes and free dev ports."""
+    if PID_FILE.exists():
+        try:
+            data = json.loads(PID_FILE.read_text(encoding="utf-8"))
+            for key in ("api", "web", "browser"):
+                entry = data.get(key) or {}
+                pid = entry.get("pid")
+                if pid:
+                    print(f"stopping existing {key} pid={pid}", flush=True)
+                    stop_proc({"pid": pid})
+        except Exception as e:
+            print(f"warning: could not read pid file: {e}", file=sys.stderr)
+        try:
+            PID_FILE.unlink()
+        except Exception:
+            pass
+    kill_ports()
+
+
 def main():
     if "--check-db" in sys.argv:
         ok = check_database()
@@ -184,11 +247,12 @@ def main():
 
     check_database()
 
-    if PID_FILE.exists():
-        print(f"{PID_FILE.name} exists; run 'python stop.py' first if servers are already running.", flush=True)
+    # Stop any previously running dev servers so ports are free.
+    stop_existing_dev_processes()
 
     print("Installing dependencies (frontend + backend workspace)...", flush=True)
     run_install()
+    ensure_image_deps()
 
     # Clear PGlite/embedded data dir on request to recover from local DB corruption (dev only).
     if os.environ.get("RESET_LOCAL_DB", "").lower() in ("1", "true", "yes"):
