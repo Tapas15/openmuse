@@ -274,6 +274,49 @@ export class ConversationAgent extends AbstractAgent {
                                 };
                               }
                             }
+                            if (skill.id === "file_manager" && tool.name === "list_files") {
+                              const files = await this.service.files.list(this.owner);
+                              return {
+                                skill: skill.name,
+                                tool: tool.name,
+                                result: files.length === 0
+                                  ? "No files in workspace. Upload some files first."
+                                  : files
+                                      .map(
+                                        (f) =>
+                                          `- ${f.name} (${f.size} bytes, ${f.mimeType})`,
+                                      )
+                                      .join("\n"),
+                              };
+                            }
+                            if (skill.id === "file_manager" && tool.name === "read_file") {
+                              const path = (args as Record<string, unknown>)?.path as
+                                | string
+                                | undefined;
+                              if (!path) {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: "File path is required. Example: read_file with path = '<file-id>'.",
+                                };
+                              }
+                              try {
+                                const file = await this.service.files.get(this.owner, path);
+                                const bytes = await this.service.files.bytes(this.owner, path);
+                                const text = new TextDecoder().decode(bytes);
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `File: ${file.name}\nType: ${file.mimeType}\nSize: ${file.size} bytes\nContent:\n${text.slice(0, 5000)}${text.length > 5000 ? "\n...(truncated)" : ""}`,
+                                };
+                              } catch (err) {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `Read failed: ${err instanceof Error ? err.message : String(err)}`,
+                                };
+                              }
+                            }
                             return {
                               skill: skill.name,
                               tool: tool.name,
