@@ -146,12 +146,15 @@ export class AgentService {
     await this.ensure(owner);
     const row = await this.db.get<{ skills: AgentSkill[] }>(owner, "agent-settings", "skills");
     const existing = row?.skills ?? [];
-    // Deduplicate by ID, keeping first occurrence — permanently removes duplicates from DB
+    // Remove duplicate skill IDs, keeping first occurrence
     const deduped = [...new Map(existing.map((s) => [s.id, s]) ?? []).values()];
+    // Remove skills no longer defined in builtInSkills (unimplemented ones)
+    const builtInIds = new Set(Object.keys(builtInSkills()));
+    const filtered = deduped.filter((s) => builtInIds.has(s.id));
     const allBuiltIn = Object.values(builtInSkills()).map((s) => ({ ...s, enabled: false }));
-    const existingIds = new Set(deduped.map((s) => s.id));
+    const existingIds = new Set(filtered.map((s) => s.id));
     const missing = allBuiltIn.filter((s) => !existingIds.has(s.id));
-    const final = missing.length > 0 ? [...deduped, ...missing] : deduped;
+    const final = missing.length > 0 ? [...filtered, ...missing] : filtered;
     if (existing.length !== deduped.length || missing.length > 0) {
       await this.db.put(owner, "agent-settings", { id: "skills", skills: final });
     }
