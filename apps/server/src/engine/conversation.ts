@@ -678,7 +678,13 @@ export class ConversationAgent extends AbstractAgent {
             });
             if (cancelled) return;
             subscription = agent
-              .run({ ...input, tools: input.tools.filter((t) => t.name === "open_workspace") })
+              .run({
+                ...input,
+                tools: [
+                  ...tools,
+                  ...input.tools.filter((t) => t.name === "open_workspace"),
+                ].filter((t, i, arr) => arr.findIndex((x) => x.name === t.name) === i),
+              })
               .subscribe(subscriber);
           } catch (error) {
             if (cancelled) return;
