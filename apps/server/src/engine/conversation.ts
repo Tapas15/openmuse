@@ -187,6 +187,52 @@ export class ConversationAgent extends AbstractAgent {
                           description: `[Skill ${skill.name}] ${tool.description}`,
                           parameters: jsonSchemaToStandardSchema(tool.parameters),
                           execute: async (args) => {
+                            if (skill.id === "weather" && tool.name === "get_weather") {
+                              const city = (args as Record<string, unknown>)?.city as string | undefined;
+                              if (!city) {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: "City name is required. Example: weather for Bhubaneswar.",
+                                };
+                              }
+                              try {
+                                // Geocode city name → lat/lon
+                                const geoRes = await fetch(
+                                  `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en`,
+                                );
+                                if (!geoRes.ok) throw new Error(`Geocode API returned ${geoRes.status}`);
+                                const geoData = await geoRes.json();
+                                if (!geoData.results || geoData.results.length === 0) {
+                                  return {
+                                    skill: skill.name,
+                                    tool: tool.name,
+                                    result: `Could not find location: "${city}". Try a different city name.`,
+                                  };
+                                }
+                                const { latitude, longitude, name, country } = geoData.results[0];
+
+                                // Fetch current weather
+                                const weatherRes = await fetch(
+                                  `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`,
+                                );
+                                if (!weatherRes.ok) throw new Error(`Weather API returned ${weatherRes.status}`);
+                                const weatherData = await weatherRes.json();
+                                const w = weatherData.current_weather;
+
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `Weather for ${name}, ${country}: ${w.temperature}°C, wind ${w.windspeed} km/h, weather code ${w.weathercode} (observed ${w.time}). Source: Open-Meteo (free, no API key).`,
+                                };
+                              } catch (err) {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `Weather fetch failed: ${err instanceof Error ? err.message : String(err)}`,
+                                };
+                              }
+                            }
                             return {
                               skill: skill.name,
                               tool: tool.name,
