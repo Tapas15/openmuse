@@ -233,6 +233,47 @@ export class ConversationAgent extends AbstractAgent {
                                 };
                               }
                             }
+                            if (skill.id === "calculator" && tool.name === "calculate") {
+                              const expression = (args as Record<string, unknown>)?.expression as string | undefined;
+                              if (!expression) {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: "Expression is required. Example: calculate 2 + 3 * 4.",
+                                };
+                              }
+                              try {
+                                // Safe math evaluation: only allow digits, operators, parentheses, spaces, decimal point
+                                const sanitized = expression.replace(/[^0-9+\-*/().\s]/g, "");
+                                if (!sanitized.trim()) {
+                                  return {
+                                    skill: skill.name,
+                                    tool: tool.name,
+                                    result: "Invalid expression: no valid math characters found.",
+                                  };
+                                }
+                                // eslint-disable-next-line no-eval
+                                const result = eval(sanitized);
+                                if (typeof result !== "number" || !isFinite(result)) {
+                                  return {
+                                    skill: skill.name,
+                                    tool: tool.name,
+                                    result: "Invalid expression: result is not a finite number.",
+                                  };
+                                }
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `${sanitized.trim()} = ${result}`,
+                                };
+                              } catch (err) {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `Calculation failed: ${err instanceof Error ? err.message : String(err)}`,
+                                };
+                              }
+                            }
                             return {
                               skill: skill.name,
                               tool: tool.name,
