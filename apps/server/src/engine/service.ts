@@ -145,7 +145,16 @@ export class AgentService {
   async listSkills(owner: string): Promise<AgentSkill[]> {
     await this.ensure(owner);
     const row = await this.db.get<{ skills: AgentSkill[] }>(owner, "agent-settings", "skills");
-    return row?.skills ?? [];
+    const existing = row?.skills ?? [];
+    const allBuiltIn = Object.values(builtInSkills()).map((s) => ({ ...s, enabled: false }));
+    const existingIds = new Set(existing.map((s) => s.id));
+    const missing = allBuiltIn.filter((s) => !existingIds.has(s.id));
+    if (missing.length > 0) {
+      const seeded = [...existing, ...missing];
+      await this.db.put(owner, "agent-settings", { id: "skills", skills: seeded });
+      return seeded;
+    }
+    return existing;
   }
 
   async enableSkill(owner: string, skillId: string): Promise<AgentSkill> {
@@ -1405,6 +1414,318 @@ function builtInSkills(): Record<string, AgentSkill> {
             type: "object",
             properties: { path: { type: "string", description: "File path" } },
             required: ["path"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    web_search: {
+      id: "web_search",
+      name: "Web Search",
+      description: "Search the web for current information and sources.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "search_web",
+          description: "Search the web for a query",
+          parameters: {
+            type: "object",
+            properties: { query: { type: "string", description: "Search query" } },
+            required: ["query"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    note_taker: {
+      id: "note_taker",
+      name: "Note Taker",
+      description: "Create, read, and organize personal notes.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "create_note",
+          description: "Save a new note",
+          parameters: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: "Note title" },
+              content: { type: "string", description: "Note content" },
+            },
+            required: ["title", "content"],
+          },
+        },
+        {
+          name: "list_notes",
+          description: "List all saved notes",
+          parameters: { type: "object", properties: {} },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    task_planner: {
+      id: "task_planner",
+      name: "Task Planner",
+      description: "Break goals into actionable tasks with priorities and deadlines.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "create_task",
+          description: "Create a new task",
+          parameters: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: "Task title" },
+              priority: { type: "string", description: "Priority: low, medium, high" },
+              dueAt: { type: "string", description: "ISO date-time deadline" },
+            },
+            required: ["title"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    currency_converter: {
+      id: "currency_converter",
+      name: "Currency Converter",
+      description: "Convert amounts between world currencies.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "convert_currency",
+          description: "Convert an amount from one currency to another",
+          parameters: {
+            type: "object",
+            properties: {
+              amount: { type: "number", description: "Amount to convert" },
+              fromCurrency: { type: "string", description: "Source currency code" },
+              toCurrency: { type: "string", description: "Target currency code" },
+            },
+            required: ["amount", "fromCurrency", "toCurrency"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    unit_converter: {
+      id: "unit_converter",
+      name: "Unit Converter",
+      description: "Convert between measurement units (length, weight, temperature, etc.).",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "convert_unit",
+          description: "Convert a value from one unit to another",
+          parameters: {
+            type: "object",
+            properties: {
+              value: { type: "number", description: "Value to convert" },
+              fromUnit: { type: "string", description: "Source unit" },
+              toUnit: { type: "string", description: "Target unit" },
+              category: { type: "string", description: "Category: length, weight, temperature, volume" },
+            },
+            required: ["value", "fromUnit", "toUnit", "category"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    password_generator: {
+      id: "password_generator",
+      name: "Password Generator",
+      description: "Generate strong, random passwords with customizable length and symbols.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "generate_password",
+          description: "Generate a secure random password",
+          parameters: {
+            type: "object",
+            properties: {
+              length: { type: "number", description: "Password length", minimum: 8, maximum: 128 },
+              includeSymbols: { type: "boolean", description: "Include special symbols" },
+              includeNumbers: { type: "boolean", description: "Include numbers" },
+            },
+            required: [],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    text_summarizer: {
+      id: "text_summarizer",
+      name: "Text Summarizer",
+      description: "Summarize long articles, documents, or text into key points.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "summarize_text",
+          description: "Summarize provided text",
+          parameters: {
+            type: "object",
+            properties: {
+              text: { type: "string", description: "Text to summarize" },
+              maxLength: { type: "number", description: "Maximum summary length in words" },
+            },
+            required: ["text"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    email_writer: {
+      id: "email_writer",
+      name: "Email Writer",
+      description: "Draft professional emails, replies, and follow-ups.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "draft_email",
+          description: "Draft an email message",
+          parameters: {
+            type: "object",
+            properties: {
+              recipient: { type: "string", description: "Email recipient" },
+              subject: { type: "string", description: "Email subject" },
+              tone: { type: "string", description: "Tone: formal, casual, friendly" },
+              purpose: { type: "string", description: "Purpose of the email" },
+            },
+            required: ["recipient", "subject", "purpose"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    code_explainer: {
+      id: "code_explainer",
+      name: "Code Explainer",
+      description: "Explain how code snippets work in plain language.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "explain_code",
+          description: "Explain what a code snippet does",
+          parameters: {
+            type: "object",
+            properties: {
+              code: { type: "string", description: "Source code to explain" },
+              language: { type: "string", description: "Programming language" },
+            },
+            required: ["code"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    unit_test_generator: {
+      id: "unit_test_generator",
+      name: "Unit Test Generator",
+      description: "Generate unit tests for code functions.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "generate_tests",
+          description: "Generate unit tests for a function",
+          parameters: {
+            type: "object",
+            properties: {
+              code: { type: "string", description: "Source code to test" },
+              language: { type: "string", description: "Programming language" },
+              framework: { type: "string", description: "Test framework name" },
+            },
+            required: ["code", "language"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    expense_tracker: {
+      id: "expense_tracker",
+      name: "Expense Tracker",
+      description: "Log, categorize, and summarize personal expenses.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "log_expense",
+          description: "Record an expense",
+          parameters: {
+            type: "object",
+            properties: {
+              amount: { type: "number", description: "Expense amount" },
+              category: { type: "string", description: "Expense category" },
+              description: { type: "string", description: "Expense description" },
+              date: { type: "string", description: "ISO date" },
+            },
+            required: ["amount", "category"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    qr_code_generator: {
+      id: "qr_code_generator",
+      name: "QR Code Generator",
+      description: "Generate QR codes for URLs, text, or contact info.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "generate_qr",
+          description: "Create a QR code from text or URL",
+          parameters: {
+            type: "object",
+            properties: {
+              content: { type: "string", description: "Text or URL to encode" },
+            },
+            required: ["content"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    health_tracker: {
+      id: "health_tracker",
+      name: "Health Tracker",
+      description: "Log water intake, steps, sleep, and workout activity.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "log_health",
+          description: "Log a health metric",
+          parameters: {
+            type: "object",
+            properties: {
+              metric: { type: "string", description: "Metric: water, steps, sleep, workout" },
+              value: { type: "number", description: "Metric value" },
+              unit: { type: "string", description: "Unit of measurement" },
+              date: { type: "string", description: "ISO date" },
+            },
+            required: ["metric", "value"],
           },
         },
       ],
