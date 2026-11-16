@@ -150,7 +150,7 @@ export function tanstackAgent(options: {
               inputSchema: tool.parameters as SchemaInput,
             }).server((args) => (tool.execute as (args: unknown) => Promise<unknown>)(args)),
           ),
-        ],
+        ].filter((t, i, arr) => arr.findIndex((x) => x.name === t.name) === i),
         agentLoopStrategy: (state) =>
           maxIterations(options.maxSteps)(state) && (options.shouldContinue?.() ?? true),
         abortController,
