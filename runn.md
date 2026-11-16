@@ -122,6 +122,32 @@ pnpm --dir apps/mobile web
 - Mobile typecheck (`pnpm --dir apps/mobile typecheck`): passes except pre-existing error in `threads.tsx:303` (`archiveThread` does not exist on type `never`) — unrelated to image changes
 - Biome lint: clean for changed files; full repo lint blocked by pre-existing `.kilo/worktrees/*/biome.json` nested config errors
 
+## Chat commands for identity (name / avatar)
+
+**Server-side natural language** (`apps/server/src/engine/conversation.ts`):
+
+- "change my name to golu" / "change your name to Senta Muse" / "my name is golu" → saves name via `POST /api/agent/identity`, responds "Got it — I'm now golu."
+- "change my avatar to https://..." or "change my avatar to data:image/jpeg;base64,..." → saves avatar URL via `POST /api/agent/identity`, responds "Got it — I've updated my avatar from <url>."
+- Works through chat without slash commands; the server intercepts and saves before the LLM responds.
+
+**Client-side slash commands** (`apps/mobile/src/chat.tsx`):
+
+- `/name <new name>` — changes the agent display name (POST `/api/agent/identity`)
+- `/avatar <image-url>` — changes the agent avatar/DP from any http(s) image URL or `data:image/` (POST `/api/agent/identity`)
+- Updated `/help` to list both new commands
+
+These work in the chat composer alongside existing commands (`/status`, `/whoami`, `/help`, etc.). After a successful change, the workspace auto-refreshes so the new name/avatar appear in the shell header, chat, and settings panel.
+
+**Local image upload for avatar:** use the Apps → "Personality & memory" sheet → "Upload image" button (server auto-resizes via `sharp`), or paste any internet image URL into the "Image URL" field and tap "Import from URL".
+
+## Settings panel fixes
+
+**`apps/mobile/src/agent-ui.tsx`** — `AgentSettingsPanel`:
+
+- **State no longer reverts**: Added `dirty` flag tracking. When user changes any setting (name, tone, avatar, POV, chat updates, memory, skills), `dirty = true`. The 3-second workspace poll no longer overwrites unsaved local changes. After successful save, `dirty = false` and state syncs to server values.
+- **POV save works**: The Personality / point of view field now properly saves via `POST /api/agent/identity` with `pov` included in the request body.
+- **Skills pre-populated**: `apps/server/src/engine/service.ts` `ensure()` now seeds built-in skills (Weather, File Manager, etc., all disabled by default) so users see them in the settings panel and can enable/disable them.
+
 ## Access (when running)
 - Web UI: http://localhost:8081
 - API: http://localhost:8787

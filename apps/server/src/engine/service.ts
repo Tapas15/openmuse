@@ -138,7 +138,7 @@ export class AgentService {
     });
     await this.db.insertIfAbsent(owner, "agent-settings", {
       id: "skills",
-      skills: [],
+      skills: Object.values(builtInSkills()).map((s) => ({ ...s, enabled: false })),
     });
   }
 

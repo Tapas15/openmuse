@@ -213,7 +213,7 @@ export function ChatScreen({
   active?: boolean;
 }) {
   const { api, workspace: w, refresh, navigate, open } = useWorkspace();
-  const { data: agentWorkspace, refresh: refreshAgent } = useAgentWorkspace();
+  const { data: agentWorkspace, refresh: refreshAgent, mutate } = useAgentWorkspace();
   const { enabled: richThreads, mainId, claimPrompt, start, select } = useMuseThread();
   const selection = thread || { id: "local", existing: false };
   const threadId = richThreads ? selection.id : "local-main";
@@ -465,7 +465,7 @@ export function ChatScreen({
     setAwayFromLatest(false);
     void saveHistory().catch(() => {});
   }
-  function handleSlashCommand(raw: string): boolean {
+  async function handleSlashCommand(raw: string): Promise<boolean> {
     const trimmed = raw.trim();
     if (!trimmed.startsWith("/")) return false;
     const [head] = trimmed.split(/\s+/);
@@ -495,6 +495,8 @@ export function ChatScreen({
           "• /help, /commands — show this help",
           "• /status — show chat/session status",
           "• /whoami, /id — show workspace/profile info",
+          "• /name <name> — change the agent name",
+          "• /avatar <url> — change the agent avatar from an image URL",
           "",
           "Tip: use the chat menu for thread history, rename/archive, and app sections.",
         ].join("\n"),
@@ -580,17 +582,129 @@ export function ChatScreen({
             ? `Agent configured: ${(w as any).runtime.agentConfigured ? "yes" : "no"}`
             : undefined,
         ]
-          .filter(Boolean)
-          .join("\n"),
+      .filter(Boolean)
+        .join("\n"),
       );
+      return true;
+    }
+    if (cmd === "/name") {
+      clearDraft();
+      const rest = trimmed.slice("/name".length).trim();
+      if (!rest) {
+        addLocalReply(trimmed, "Usage: /name <new agent name>");
+        return true;
+      }
+      try {
+        await mutate("/identity", {
+          name: rest,
+          tone: agentWorkspace?.identity.tone || "warm",
+          avatar: agentWorkspace?.identity.avatar || "sky",
+          pov: agentWorkspace?.identity.pov || "",
+          showChatUpdates: agentWorkspace?.identity.showChatUpdates !== false,
+        });
+        addLocalReply(trimmed, `Agent name changed to "${rest}".`);
+      } catch (e) {
+        addLocalReply(trimmed, `Failed to change name: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return true;
+    }
+    if (cmd === "/avatar") {
+      clearDraft();
+      const rest = trimmed.slice("/avatar".length).trim();
+      if (!rest) {
+        addLocalReply(trimmed, "Usage: /avatar <image-url>");
+        return true;
+      }
+      if (!/^https?:\/\//i.test(rest) && !rest.startsWith("data:image/")) {
+        addLocalReply(trimmed, "Avatar must be an http(s) image URL or data:image/.");
+        return true;
+      }
+      try {
+        await mutate("/identity", {
+          name: agentWorkspace?.identity.name || "OpenMuse",
+          tone: agentWorkspace?.identity.tone || "warm",
+          avatar: rest,
+          pov: agentWorkspace?.identity.pov || "",
+          showChatUpdates: agentWorkspace?.identity.showChatUpdates !== false,
+        });
+        addLocalReply(trimmed, `Agent avatar changed.`);
+      } catch (e) {
+        addLocalReply(trimmed, `Failed to change avatar: ${e instanceof Error ? e.message : String(e)}`);
+      }
       return true;
     }
     return false;
   }
-  function send() {
+  async function handleNaturalLanguageCommand(raw: string): Promise<boolean> {
+    const text = raw.trim();
+    const lower = text.toLowerCase();
+
+    // Name change patterns: "change my name to X", "change your name to X", "set name to X", "rename to X", "my name is X", "i am X"
+    const namePatterns = [
+      /^(?:change|set|rename|update)\s+(?:my|your|the)\s+(?:agent\s+)?name\s+(?:to\s+)?(.+)$/i,
+      /^(?:my|your|the)\s+(?:agent\s+)?name\s+is\s+(.+)$/i,
+      /^(?:call\s+me|i\s+am)\s+(.+)$/i,
+    ];
+    for (const pat of namePatterns) {
+      const m = text.match(pat);
+      if (m) {
+        const newName = m[1].trim().replace(/^(to\s+)/i, "");
+        if (!newName) {
+          addLocalReply(text, "Usage: change my name to <new agent name>");
+          return true;
+        }
+        try {
+          await mutate("/identity", {
+            name: newName,
+            tone: agentWorkspace?.identity.tone || "warm",
+            avatar: agentWorkspace?.identity.avatar || "sky",
+            pov: agentWorkspace?.identity.pov || "",
+            showChatUpdates: agentWorkspace?.identity.showChatUpdates !== false,
+          });
+          addLocalReply(text, `Agent name changed to "${newName}".`);
+        } catch (e) {
+          addLocalReply(text, `Failed to change name: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        return true;
+      }
+    }
+
+    // Avatar change patterns: "change my avatar/image/dp to <url>", "set avatar to <url>"
+    const avatarPatterns = [
+      /^(?:change|set|update)\s+(?:my|your|the)\s+(?:agent\s+)?(?:avatar|image|dp)\s+(?:to\s+)?(.+)$/i,
+      /^(?:my|your|the)\s+(?:agent\s+)?(?:avatar|image|dp)\s+is\s+(.+)$/i,
+    ];
+    for (const pat of avatarPatterns) {
+      const m = text.match(pat);
+      if (m) {
+        const newAvatar = m[1].trim();
+        if (!/^https?:\/\//i.test(newAvatar) && !newAvatar.startsWith("data:image/")) {
+          addLocalReply(text, "Avatar must be an http(s) image URL. Example: change my avatar to https://example.com/capybara.png");
+          return true;
+        }
+        try {
+          await mutate("/identity", {
+            name: agentWorkspace?.identity.name || "OpenMuse",
+            tone: agentWorkspace?.identity.tone || "warm",
+            avatar: newAvatar,
+            pov: agentWorkspace?.identity.pov || "",
+            showChatUpdates: agentWorkspace?.identity.showChatUpdates !== false,
+          });
+          addLocalReply(text, `Agent avatar changed.`);
+        } catch (e) {
+          addLocalReply(text, `Failed to change avatar: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        return true;
+      }
+    }
+
+    return false;
+  }
+  async function send() {
     const text = draft.trim();
     if (!text) return;
-    if (handleSlashCommand(text)) return;
+    if (await handleSlashCommand(text)) return;
+    if (await handleNaturalLanguageCommand(text)) return;
     if (!isReady || !loaded) return;
     // A new submission can continue after Stop; held follow-ups still need explicit resume.
     if (!busy && !agent.isRunning && !saveError && !queue.getSnapshot().pending.length)

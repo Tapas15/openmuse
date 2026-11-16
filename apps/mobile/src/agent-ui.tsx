@@ -1737,16 +1737,19 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [imageUrl, setImageUrl] = useState("");
+  // Track whether user has made unsaved local changes so polls don't overwrite them.
+  const [dirty, setDirty] = useState(false);
   useEffect(() => {
-    if (data?.identity) {
+    if (!dirty && data?.identity) {
       setName(data.identity.name);
       setTone(data.identity.tone);
       setAvatar(data.identity.avatar || "sky");
       setPov(data.identity.pov || "");
       setShowChatUpdates(data.identity.showChatUpdates !== false);
     }
-    if (data?.skills) setSkills(data.skills);
+    if (!dirty && data?.skills) setSkills(data.skills);
   }, [
+    dirty,
     data?.identity.name,
     data?.identity.tone,
     data?.identity.avatar,
@@ -1754,13 +1757,18 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
     data?.identity.showChatUpdates,
     data?.skills,
   ]);
+  const markDirty = () => setDirty(true);
+  const markClean = () => setDirty(false);
   async function save(path: string, body: unknown) {
     setBusy(true);
     setError("");
     try {
       await mutate(path, body);
       if (path === "/memories") setMemory("");
-      if (path === "/identity") onSaved?.();
+      if (path === "/identity") {
+        markClean();
+        onSaved?.();
+      }
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -1779,6 +1787,7 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
         await mutate(`/skills/${skillId}/enable`, {});
       }
       setSkills(skills.map((s) => (s.id === skillId ? { ...s, enabled: !s.enabled } : s)));
+      markDirty();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -1828,6 +1837,7 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
         imageUrl = image.url;
       }
       setAvatar(imageUrl);
+      markDirty();
     } catch (e) {
       setError(errorText(e));
     }
@@ -1837,10 +1847,17 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
     try {
       const trimmed = imageUrl.trim();
       if (!trimmed) throw new Error("Enter an image URL.");
+      if (trimmed.startsWith("data:image/")) {
+        setAvatar(trimmed);
+        markDirty();
+        setImageUrl("");
+        return;
+      }
       if (!/^https?:\/\//i.test(trimmed))
         throw new Error("URL must start with http:// or https://");
       const image = await api.request<{ url: string }>("/api/images/from-url", { url: trimmed });
       setAvatar(image.url);
+      markDirty();
       setImageUrl("");
     } catch (e) {
       setError(errorText(e));
@@ -1861,7 +1878,7 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
               accessibilityRole="radio"
               accessibilityLabel={`${statusLabel(item)} avatar`}
               accessibilityState={{ checked: avatar === item }}
-              onPress={() => setAvatar(item)}
+              onPress={() => { setAvatar(item); markDirty(); }}
               style={{
                 padding: 7,
                 borderRadius: 24,
@@ -1879,29 +1896,29 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
           <Field
             label="Image URL"
             value={imageUrl}
-            onChangeText={setImageUrl}
+            onChangeText={(v) => { setImageUrl(v); markDirty(); }}
             placeholder="https://example.com/image.png"
           />
           <Button small icon={Globe2} onPress={() => void importImageFromUrl()}>
             Import from URL
           </Button>
           {!["sky", "sand", "lilac"].includes(avatar) && (
-            <Button small icon={Trash2} onPress={() => setAvatar("sky")}>
+            <Button small icon={Trash2} onPress={() => { setAvatar("sky"); markDirty(); }}>
               Use default
             </Button>
           )}
         </View>
-        <Field label="Name" value={name} onChangeText={setName} />
+        <Field label="Name" value={name} onChangeText={(v) => { setName(v); markDirty(); }} />
         <Field
           label="Personality / point of view"
           value={pov}
-          onChangeText={setPov}
+          onChangeText={(v) => { setPov(v); markDirty(); }}
           placeholder="How your agent should think, speak, and approach tasks across chats"
           multiline
         />
         <View style={[s.row, { gap: 8 }]}>
           {(["warm", "concise", "thoughtful"] as const).map((item) => (
-            <Button key={item} small primary={tone === item} onPress={() => setTone(item)}>
+            <Button key={item} small primary={tone === item} onPress={() => { setTone(item); markDirty(); }}>
               {statusLabel(item)}
             </Button>
           ))}
@@ -1909,7 +1926,7 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
         <CheckRow
           label="Show background updates in chat"
           checked={showChatUpdates}
-          onPress={() => setShowChatUpdates(!showChatUpdates)}
+          onPress={() => { setShowChatUpdates(!showChatUpdates); markDirty(); }}
         />
         <Text style={s.small}>
           Activity and notifications always keep the full record, including requests for approval.
@@ -1941,7 +1958,7 @@ export function AgentSettingsPanel({ onSaved }: { onSaved?: () => void }) {
         <Field
           label="Remember something about me"
           value={memory}
-          onChangeText={setMemory}
+          onChangeText={(v) => { setMemory(v); markDirty(); }}
           placeholder="I prefer morning meetings"
         />
         <Button

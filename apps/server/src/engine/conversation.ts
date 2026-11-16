@@ -184,6 +184,8 @@ export class ConversationAgent extends AbstractAgent {
               );
 
             const q = latestText.trim();
+
+            // --- Natural language name change ---
             const setNameMatch =
               q.match(/(?:change|set|rename|call|update)\s+(?:your\s+)?(?:name|identity|me)\s+(?:to\s+)?["']?([^"'.,!?;]{1,80})["']?\s*$/i) ||
               q.match(/my\s+name\s+is\s+["']?([^"'.,!?;]{1,80})["']?\s*$/i);
@@ -207,6 +209,32 @@ export class ConversationAgent extends AbstractAgent {
               subscriber.complete();
               return;
             }
+
+            // --- Natural language avatar change (image URL or data:image base64) ---
+            const setAvatarMatch =
+              q.match(/(?:change|set|update)\s+(?:my|your|the)\s+(?:agent\s+)?(?:avatar|image|dp|photo|picture|icon)\s+(?:to\s+)?((?:https?:\/\/|data:image\/)[^\s"'.,!?;]+)/i) ||
+              q.match(/(?:my|your|the)\s+(?:agent\s+)?(?:avatar|image|dp|photo|picture|icon)\s+is\s+((?:https?:\/\/|data:image\/)[^\s"'.,!?;]+)/i);
+            if (setAvatarMatch?.[1]) {
+              const newAvatar = setAvatarMatch[1].trim();
+              const existing = (identity ?? { name: "OpenMuse", tone: "warm", avatar: "sky", pov: "", showChatUpdates: true }) as Record<string, unknown>;
+              await this.service.db.put(this.owner, "agent-settings", {
+                id: "identity",
+                name: existing.name ?? "OpenMuse",
+                tone: existing.tone ?? "warm",
+                avatar: newAvatar,
+                pov: existing.pov ?? "",
+                showChatUpdates: existing.showChatUpdates ?? true,
+              });
+              subscriber.next({ type: EventType.RUN_STARTED, threadId: input.threadId, runId: input.runId });
+              const id = randomUUID();
+              subscriber.next({ type: EventType.TEXT_MESSAGE_START, messageId: id, role: "assistant" });
+              subscriber.next({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: id, delta: `Got it — I've updated my avatar from ${newAvatar}. Saved centrally; it applies to all chats.` });
+              subscriber.next({ type: EventType.TEXT_MESSAGE_END, messageId: id });
+              subscriber.next({ type: EventType.RUN_FINISHED, threadId: input.threadId, runId: input.runId });
+              subscriber.complete();
+              return;
+            }
+
             const asksName =
               /\b(what('?s| is)\s+your\s+name|who\s+are\s+you)\b/i.test(q) && q.length < 120;
             const wantsNameChange =
@@ -230,7 +258,7 @@ export class ConversationAgent extends AbstractAgent {
               subscriber.next({
                 type: EventType.TEXT_MESSAGE_CONTENT,
                 messageId: id,
-                delta: `I'm ${agentName}. Change name, image, personality, or memory in chat ⚙ or Apps → Personality & memory (saved for all chats).`,
+                delta: `I'm ${agentName}. You can change my name by saying "change my name to <new name>", or change my avatar by saying "change my avatar to <image url>" — or use Apps → Personality & memory to upload an image (saved for all chats).`,
               });
               subscriber.next({ type: EventType.TEXT_MESSAGE_END, messageId: id });
               subscriber.next({
