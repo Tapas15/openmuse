@@ -182,7 +182,7 @@ export class ConversationAgent extends AbstractAgent {
                     try {
                       return [
                         defineTool({
-                          name: `skill:${skill.id}:${tool.name}`,
+                          name: `skill_${skill.id}_${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, "_"),
                           description: `[Skill ${skill.name}] ${tool.description}`,
                           parameters: jsonSchemaToStandardSchema(tool.parameters),
                           execute: async (args) => {
