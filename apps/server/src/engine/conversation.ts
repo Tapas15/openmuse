@@ -31,6 +31,7 @@ function clipCalendarText(text: string, limit: number) {
 // as JSON Schema (not Zod), avoiding Zod v4's missing ~standard.jsonSchema.
 function jsonSchemaToStandardSchema(jsonSchema: unknown): any {
   return {
+    ...(jsonSchema as object),
     "~standard": { vendor: "json-schema", version: 1 },
     create: (input: unknown) => ({ value: input, issues: [] }),
   };
