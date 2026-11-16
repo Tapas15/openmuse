@@ -27,6 +27,15 @@ function clipCalendarText(text: string, limit: number) {
   return text.length > limit && /[\uD800-\uDBFF]$/.test(clipped) ? clipped.slice(0, -1) : clipped;
 }
 
+// Wrap a raw JSON Schema object as a Standard Schema so CopilotKit treats it
+// as JSON Schema (not Zod), avoiding Zod v4's missing ~standard.jsonSchema.
+function jsonSchemaToStandardSchema(jsonSchema: unknown): any {
+  return {
+    "~standard": { vendor: "json-schema", version: 1 },
+    create: (input: unknown) => ({ value: input, issues: [] }),
+  };
+}
+
 export class ConversationAgent extends AbstractAgent {
   constructor(
     private readonly config: Config,
@@ -167,20 +176,28 @@ export class ConversationAgent extends AbstractAgent {
             const skillTools = enabledSkills
               .filter((s) => s.enabled)
               .flatMap((skill) =>
-                skill.tools.map((tool) =>
-                  defineTool({
-                    name: `skill:${skill.id}:${tool.name}`,
-                    description: `[Skill ${skill.name}] ${tool.description}`,
-                    parameters: z.object(tool.parameters as Parameters<typeof z.object>[0]),
-                    execute: async (args) => {
-                      return {
-                        skill: skill.name,
-                        tool: tool.name,
-                        result: `Skill tool '${tool.name}' executed with args: ${JSON.stringify(args)}. Implement custom logic for skill '${skill.id}'.`,
-                      };
-                    },
+                skill.tools
+                  .filter((tool) => tool.parameters)
+                  .flatMap((tool) => {
+                    try {
+                      return [
+                        defineTool({
+                          name: `skill:${skill.id}:${tool.name}`,
+                          description: `[Skill ${skill.name}] ${tool.description}`,
+                          parameters: jsonSchemaToStandardSchema(tool.parameters),
+                          execute: async (args) => {
+                            return {
+                              skill: skill.name,
+                              tool: tool.name,
+                              result: `Skill tool '${tool.name}' executed with args: ${JSON.stringify(args)}. Implement custom logic for skill '${skill.id}'.`,
+                            };
+                          },
+                        }),
+                      ];
+                    } catch {
+                      return [];
+                    }
                   }),
-                ),
               );
 
             const q = latestText.trim();
