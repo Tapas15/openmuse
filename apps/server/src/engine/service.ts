@@ -1378,5 +1378,201 @@ function builtInSkills(): Record<string, AgentSkill> {
       createdAt: now,
       updatedAt: now,
     },
+    unit_converter: {
+      id: "unit_converter",
+      name: "Unit Converter",
+      description: "Convert between measurement units (length, weight, temperature, volume).",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "convert_unit",
+          description: "Convert a value from one unit to another",
+          parameters: {
+            type: "object",
+            properties: {
+              value: { type: "number", description: "Value to convert" },
+              fromUnit: { type: "string", description: "Source unit" },
+              toUnit: { type: "string", description: "Target unit" },
+              category: { type: "string", description: "Category: length, weight, temperature, volume" },
+            },
+            required: ["value", "fromUnit", "toUnit", "category"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    password_generator: {
+      id: "password_generator",
+      name: "Password Generator",
+      description: "Generate strong, random passwords with customizable length and symbols.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "generate_password",
+          description: "Generate a secure random password",
+          parameters: {
+            type: "object",
+            properties: {
+              length: { type: "number", description: "Password length", minimum: 8, maximum: 128 },
+              includeSymbols: { type: "boolean", description: "Include special symbols" },
+              includeNumbers: { type: "boolean", description: "Include numbers" },
+            },
+            required: [],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    currency_converter: {
+      id: "currency_converter",
+      name: "Currency Converter",
+      description: "Convert amounts between world currencies.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "convert_currency",
+          description: "Convert an amount from one currency to another",
+          parameters: {
+            type: "object",
+            properties: {
+              amount: { type: "number", description: "Amount to convert" },
+              fromCurrency: { type: "string", description: "Source currency code" },
+              toCurrency: { type: "string", description: "Target currency code" },
+            },
+            required: ["amount", "fromCurrency", "toCurrency"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    qr_code_generator: {
+      id: "qr_code_generator",
+      name: "QR Code Generator",
+      description: "Generate QR codes for URLs, text, or contact info.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "generate_qr",
+          description: "Create a QR code from text or URL",
+          parameters: {
+            type: "object",
+            properties: {
+              content: { type: "string", description: "Text or URL to encode" },
+            },
+            required: ["content"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    expense_tracker: {
+      id: "expense_tracker",
+      name: "Expense Tracker",
+      description: "Log, categorize, and summarize personal expenses.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "log_expense",
+          description: "Record an expense",
+          parameters: {
+            type: "object",
+            properties: {
+              amount: { type: "number", description: "Expense amount" },
+              category: { type: "string", description: "Expense category" },
+              description: { type: "string", description: "Expense description" },
+              date: { type: "string", description: "ISO date" },
+            },
+            required: ["amount", "category"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    health_tracker: {
+      id: "health_tracker",
+      name: "Health Tracker",
+      description: "Log water intake, steps, sleep, and workout activity.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "log_health",
+          description: "Log a health metric",
+          parameters: {
+            type: "object",
+            properties: {
+              metric: { type: "string", description: "Metric: water, steps, sleep, workout" },
+              value: { type: "number", description: "Metric value" },
+              unit: { type: "string", description: "Unit of measurement" },
+              date: { type: "string", description: "ISO date" },
+            },
+            required: ["metric", "value"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    reminder: {
+      id: "reminder",
+      name: "Reminder",
+      description: "Set reminders and scheduled notifications.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "set_reminder",
+          description: "Set a reminder for a future time",
+          parameters: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: "Reminder title" },
+              dueAt: { type: "string", description: "ISO date-time" },
+            },
+            required: ["title", "dueAt"],
+          },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+    note_taker: {
+      id: "note_taker",
+      name: "Note Taker",
+      description: "Create, read, and organize personal notes.",
+      version: "1.0.0",
+      enabled: false,
+      tools: [
+        {
+          name: "create_note",
+          description: "Save a new note",
+          parameters: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: "Note title" },
+              content: { type: "string", description: "Note content" },
+            },
+            required: ["title", "content"],
+          },
+        },
+        {
+          name: "list_notes",
+          description: "List all saved notes",
+          parameters: { type: "object", properties: {} },
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
   };
 }

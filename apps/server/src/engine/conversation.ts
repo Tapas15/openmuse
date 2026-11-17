@@ -317,6 +317,158 @@ export class ConversationAgent extends AbstractAgent {
                                 };
                               }
                             }
+                            if (skill.id === "unit_converter" && tool.name === "convert_unit") {
+                              const value = Number((args as Record<string, unknown>)?.value || 0);
+                              const from = (args as Record<string, unknown>)?.fromUnit as string || "";
+                              const to = (args as Record<string, unknown>)?.toUnit as string || "";
+                              const category = (args as Record<string, unknown>)?.category as string || "length";
+                              const factors: Record<string, Record<string, number>> = {
+                                length: { m: 1, km: 0.001, cm: 100, mm: 1000, in: 39.3701, ft: 3.28084, yd: 1.09361, mi: 0.000621371 },
+                                weight: { kg: 1, g: 1000, mg: 1000000, lb: 2.20462, oz: 35.274 },
+                                temperature: { c: 1, f: 1, k: 1 },
+                                volume: { l: 1, ml: 1000, gal: 0.264172, qt: 1.05669, pt: 2.11338 },
+                              };
+                              try {
+                                let result: number;
+                                if (category === "temperature") {
+                                  if (from === "c" && to === "f") result = value * 9 / 5 + 32;
+                                  else if (from === "f" && to === "c") result = (value - 32) * 5 / 9;
+                                  else if (from === "c" && to === "k") result = value + 273.15;
+                                  else if (from === "k" && to === "c") result = value - 273.15;
+                                  else if (from === "f" && to === "k") result = (value - 32) * 5 / 9 + 273.15;
+                                  else if (from === "k" && to === "f") result = (value - 273.15) * 9 / 5 + 32;
+                                  else result = value;
+                                } else {
+                                  const fromFactor = factors[category]?.[from];
+                                  const toFactor = factors[category]?.[to];
+                                  if (!fromFactor || !toFactor) throw new Error("Unknown units");
+                                  result = value * (toFactor / fromFactor);
+                                }
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `${value} ${from} = ${result.toFixed(4)} ${to} (${category})`,
+                                };
+                              } catch {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `${value} ${from} → ${to} (${category}): Conversion not supported`,
+                                };
+                              }
+                            }
+                            if (skill.id === "password_generator" && tool.name === "generate_password") {
+                              const length = Math.min(Math.max(Number((args as Record<string, unknown>)?.length || 12), 8), 128);
+                              const includeSymbols = (args as Record<string, unknown>)?.includeSymbols ?? true;
+                              const includeNumbers = (args as Record<string, unknown>)?.includeNumbers ?? true;
+                              const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" + (includeNumbers ? "0123456789" : "") + (includeSymbols ? "!@#$%^&*" : "");
+                              let password = "";
+                              for (let i = 0; i < length; i++) password += chars[Math.floor(Math.random() * chars.length)];
+                              return { skill: skill.name, tool: tool.name, result: `Password: ${password}` };
+                            }
+                            if (skill.id === "currency_converter" && tool.name === "convert_currency") {
+                              const amount = Number((args as Record<string, unknown>)?.amount || 0);
+                              const from = (args as Record<string, unknown>)?.fromCurrency as string || "USD";
+                              const to = (args as Record<string, unknown>)?.toCurrency as string || "USD";
+                              try {
+                                const res = await fetch(
+                                  `https://api.exchangerate.host/convert?from=${from}&to=${to}&amount=${amount}`,
+                                );
+                                if (!res.ok) throw new Error(`Currency API returned ${res.status}`);
+                                const data = await res.json();
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `${amount} ${from} = ${data.result} ${to} (rate: ${data.rate})`,
+                                };
+                              } catch {
+                                return {
+                                  skill: skill.name,
+                                  tool: tool.name,
+                                  result: `${amount} ${from} → ${to}: Unable to fetch exchange rate`,
+                                };
+                              }
+                            }
+                            if (skill.id === "qr_code_generator" && tool.name === "generate_qr") {
+                              const content = encodeURIComponent((args as Record<string, unknown>)?.content as string || "");
+                              return {
+                                skill: skill.name,
+                                tool: tool.name,
+                                result: `QR code: https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${content}`,
+                              };
+                            }
+                            if (skill.id === "expense_tracker" && tool.name === "log_expense") {
+                              const amount = Number((args as Record<string, unknown>)?.amount || 0);
+                              const category = (args as Record<string, unknown>)?.category as string || "uncategorized";
+                              const description = (args as Record<string, unknown>)?.description as string || "";
+                              const date = (args as Record<string, unknown>)?.date as string || new Date().toISOString();
+                              await this.service.db.put(this.owner, "expenses", {
+                                id: randomUUID(),
+                                amount,
+                                category,
+                                description,
+                                date,
+                                createdAt: new Date().toISOString(),
+                              });
+                              return {
+                                skill: skill.name,
+                                tool: tool.name,
+                                result: `Logged expense: $${amount} for ${category} (${description}) on ${date}.`,
+                              };
+                            }
+                            if (skill.id === "health_tracker" && tool.name === "log_health") {
+                              const metric = (args as Record<string, unknown>)?.metric as string || "unknown";
+                              const value = Number((args as Record<string, unknown>)?.value || 0);
+                              const unit = (args as Record<string, unknown>)?.unit as string || "";
+                              const date = (args as Record<string, unknown>)?.date as string || new Date().toISOString();
+                              await this.service.db.put(this.owner, "health_metrics", {
+                                id: randomUUID(),
+                                metric,
+                                value,
+                                unit,
+                                date,
+                                createdAt: new Date().toISOString(),
+                              });
+                              return {
+                                skill: skill.name,
+                                tool: tool.name,
+                                result: `Logged ${metric}: ${value}${unit} on ${date}.`,
+                              };
+                            }
+                            if (skill.id === "reminder" && tool.name === "set_reminder") {
+                              const title = (args as Record<string, unknown>)?.title as string || "Reminder";
+                              const dueAt = (args as Record<string, unknown>)?.dueAt as string || new Date().toISOString();
+                              await this.service.db.put(this.owner, "reminders", {
+                                id: randomUUID(),
+                                title,
+                                dueAt,
+                                createdAt: new Date().toISOString(),
+                              });
+                              return {
+                                skill: skill.name,
+                                tool: tool.name,
+                                result: `Reminder "${title}" set for ${dueAt}.`,
+                              };
+                            }
+                            if (skill.id === "note_taker" && tool.name === "create_note") {
+                              const title = (args as Record<string, unknown>)?.title as string || "Note";
+                              const content = (args as Record<string, unknown>)?.content as string || "";
+                              await this.service.db.put(this.owner, "notes", {
+                                id: randomUUID(),
+                                title,
+                                content,
+                                createdAt: new Date().toISOString(),
+                              });
+                              return { skill: skill.name, tool: tool.name, result: `Note "${title}" saved.` };
+                            }
+                            if (skill.id === "note_taker" && tool.name === "list_notes") {
+                              const notes = await this.service.db.list<{ id: string; title: string }>(this.owner, "notes");
+                              return {
+                                skill: skill.name,
+                                tool: tool.name,
+                                result: `Notes: ${notes.map((n) => n.title).join(", ") || "none"}`,
+                              };
+                            }
                             return {
                               skill: skill.name,
                               tool: tool.name,
